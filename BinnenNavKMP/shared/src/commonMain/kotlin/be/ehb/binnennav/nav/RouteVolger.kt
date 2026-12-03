@@ -1,0 +1,123 @@
+package be.ehb.binnennav.nav
+
+import kotlin.math.acos
+import kotlin.math.atan2
+import kotlin.math.max
+import kotlin.math.sqrt
+
+/** Wat de gebruiker nu moet doen. */
+enum class Afslag { rechtdoor, links, rechts }
+
+/** Volgende instructie: [afslag] over [meter] meter (rechtdoor = tot het einde van dit stuk). */
+data class Instructie(val afslag: Afslag, val meter: Int)
+
+/** Stand van de gebruiker op de route, per camerabeeld. */
+data class Stand(val resterend: Float, val afwijking: Float, val instructie: Instructie)
+
+/**
+ * Volgt de gebruiker langs een route in de AR-wereld (punten op vloerhoogte).
+ * Berekent waar de chevrons komen en welke zichtbaar zijn; de platformen tekenen ze enkel.
+ * Dezelfde regels als RouteRenderer.swift: om de 0,7 m een chevron, enkel binnen 8 m en vóór je.
+ */
+class RouteVolger(punten: List<Punt3>) {
+    private val p = punten
+    private val cumulatief: List<Float>
+    val totaal: Float
+
+    /** Chevrons met hun afstand langs de route. */
+    val chevrons: List<Chevron>
+    private val chevronBoog: List<Float>
+    /** Bochten: afstand langs de route + richting. */
+    private val bochten: List<Pair<Float, Afslag>>
+
+    init {
+        require(p.size >= 2) { "Een route heeft minstens 2 punten nodig." }
+        val c = mutableListOf(0f)
+        for (i in 1 until p.size) c.add(c[i - 1] + p[i - 1].vlakAfstand(p[i]))
+        cumulatief = c
+        totaal = c.last()
+
+        val lijst = mutableListOf<Chevron>()
+        val bogen = mutableListOf<Float>()
+        var boog = 0.5f
+        while (boog < totaal - 0.3f) {
+            val (pos, dx, dz) = puntOp(boog)
+            lijst.add(Chevron(Punt3(pos.x, pos.y + HOOGTE, pos.z), atan2(-dx, -dz)))
+            bogen.add(boog)
+            boog += TUSSENAFSTAND
+        }
+        chevrons = lijst
+        chevronBoog = bogen
+
+        val b = mutableListOf<Pair<Float, Afslag>>()
+        for (i in 1 until p.size - 1) {
+            val ax = p[i].x - p[i - 1].x; val az = p[i].z - p[i - 1].z
+            val bx = p[i + 1].x - p[i].x; val bz = p[i + 1].z - p[i].z
+            val la = sqrt(ax * ax + az * az); val lb = sqrt(bx * bx + bz * bz)
+            if (la < 0.01f || lb < 0.01f) continue
+            val hoek = acos(((ax * bx + az * bz) / (la * lb)).coerceIn(-1f, 1f))
+            if (hoek < BOCHT_DREMPEL) continue
+            // Van bovenaf gezien (x rechts, z naar je toe = "naar beneden" op het plan):
+            // positief kruisproduct = met de klok mee = rechtsaf.
+            val kruis = ax * bz - az * bx
+            b.add(cumulatief[i] to if (kruis > 0) Afslag.rechts else Afslag.links)
+        }
+        bochten = b
+    }
+
+    /** Laatste bekende afstand langs de route (voor de zichtbaarheid). */
+    private var gebruikerBoog = 0f
+
+    /** Per camerabeeld: waar sta je op de route? */
+    fun werkBij(camera: Punt3): Stand {
+        var besteAfstand = Float.POSITIVE_INFINITY
+        var besteBoog = 0f
+        for (i in 0 until p.size - 1) {
+            val ax = p[i].x; val az = p[i].z
+            val abx = p[i + 1].x - ax; val abz = p[i + 1].z - az
+            val l2 = abx * abx + abz * abz
+            val t = if (l2 > 0) ((((camera.x - ax) * abx + (camera.z - az) * abz) / l2).coerceIn(0f, 1f)) else 0f
+            val qx = ax + abx * t; val qz = az + abz * t
+            val d = sqrt((camera.x - qx) * (camera.x - qx) + (camera.z - qz) * (camera.z - qz))
+            if (d < besteAfstand) {
+                besteAfstand = d
+                besteBoog = cumulatief[i] + sqrt(l2) * t
+            }
+        }
+        gebruikerBoog = besteBoog
+        return Stand(max(0f, totaal - besteBoog), besteAfstand, instructie(besteBoog))
+    }
+
+    /** Is chevron [i] zichtbaar vanaf de camera? Binnen 8 m en nog vóór de gebruiker. */
+    fun zichtbaar(i: Int, camera: Punt3): Boolean =
+        chevrons[i].positie.vlakAfstand(camera) < ZICHTBARE_AFSTAND && chevronBoog[i] > gebruikerBoog - 0.3f
+
+    /** Instructie vanaf een plaats op de route (ook zonder AR bruikbaar, met boog 0). */
+    fun instructie(boog: Float): Instructie {
+        val volgende = bochten.firstOrNull { it.first > boog + 0.5f }
+        return if (volgende != null) Instructie(volgende.second, (volgende.first - boog).toInt().coerceAtLeast(0))
+        else Instructie(Afslag.rechtdoor, (totaal - boog).toInt().coerceAtLeast(0))
+    }
+
+    private fun puntOp(boog: Float): Triple<Punt3, Float, Float> {
+        for (i in 0 until p.size - 1) {
+            if (boog <= cumulatief[i + 1]) {
+                val l = cumulatief[i + 1] - cumulatief[i]
+                val t = if (l > 0) (boog - cumulatief[i]) / l else 0f
+                val dx = p[i + 1].x - p[i].x; val dz = p[i + 1].z - p[i].z
+                return Triple(Punt3(p[i].x + dx * t, p[i].y + (p[i + 1].y - p[i].y) * t, p[i].z + dz * t), dx, dz)
+            }
+        }
+        val n = p.size
+        return Triple(p[n - 1], p[n - 1].x - p[n - 2].x, p[n - 1].z - p[n - 2].z)
+    }
+
+    companion object {
+        const val ZICHTBARE_AFSTAND = 8f
+        const val TUSSENAFSTAND = 0.7f
+        /** Iets boven de vloer zodat de pijlen niet in het vloervlak (of de LiDAR-mesh) flikkeren. */
+        const val HOOGTE = 0.04f
+        /** Kleinere hoeken (radialen, ±30°) tellen niet als bocht. */
+        val BOCHT_DREMPEL = (30 * kotlin.math.PI / 180).toFloat()
+    }
+}

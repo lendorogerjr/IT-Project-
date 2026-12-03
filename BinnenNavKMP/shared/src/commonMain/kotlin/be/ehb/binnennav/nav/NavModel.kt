@@ -1,0 +1,403 @@
+package be.ehb.binnennav.nav
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import be.ehb.binnennav.model.Graaf
+import be.ehb.binnennav.model.Knoop
+import be.ehb.binnennav.model.KnoopSoort
+import be.ehb.binnennav.model.RouteOverzicht
+import be.ehb.binnennav.model.Vec2
+
+/** De schermen van de app, in de volgorde van het ontwerp. */
+sealed interface Scherm {
+    data object Taal : Scherm
+    data object Scannen : Scherm
+    /** "Sta je hier?" Zonder AR is [meting] null. */
+    data class Bevestigen(val knoop: Knoop, val meting: StartpuntMeting?) : Scherm
+    data object Bestemming : Scherm
+    data class Overzicht(val doel: Knoop, val overzicht: RouteOverzicht?, val zonderTrappen: Boolean) : Scherm
+    data object Navigeren : Scherm
+    /** Trap of lift nemen naar een andere verdieping, daar opnieuw scannen. */
+    data class VerdiepingWissel(val via: Knoop, val naarVerdieping: Int) : Scherm
+    data class Aangekomen(val doel: Knoop) : Scherm
+}
+
+/** Wat de QR-zoeker op dit moment ziet (voor de tekst op het scanscherm). */
+sealed interface ScanStatus {
+    data object Zoeken : ScanStatus
+    data class Gevonden(val naam: String, val aantal: Int, val nodig: Int) : ScanStatus
+    data class TeVer(val naam: String) : ScanStatus
+    data class Onbekend(val code: String) : ScanStatus
+}
+
+/**
+ * Hart van de app: de toestand van alle schermen + de koppeling met AR.
+ * Geen platformcode hier, zodat Android en iPhone zich precies hetzelfde gedragen.
+ */
+class NavModel(val graaf: Graaf, private val ar: ArBediening?) : ArLuisteraar {
+    var scherm: Scherm by mutableStateOf(Scherm.Scannen)
+        private set
+    var scanStatus: ScanStatus by mutableStateOf(ScanStatus.Zoeken)
+        private set
+    var startKnoop: Knoop? by mutableStateOf(null)
+        private set
+    var doel: Knoop? by mutableStateOf(null)
+        private set
+    /** Resterende meters tot het doel (hele meters, zodat niet elk beeld hertekent). */
+    var resterend: Int by mutableStateOf(0)
+        private set
+    var instructie: Instructie? by mutableStateOf(null)
+        private set
+    /** Volgende trap/lift als de route van verdieping wisselt. */
+    var tussenDoel: Knoop? by mutableStateOf(null)
+        private set
+    /** Verdieping na die trap/lift. */
+    var volgendeVerdieping: Int? by mutableStateOf(null)
+        private set
+    var vanRoute: Boolean by mutableStateOf(false)
+        private set
+    var hulpOpen: Boolean by mutableStateOf(false)
+    var trackingGoed: Boolean by mutableStateOf(false)
+        private set
+    var geenRoute: Boolean by mutableStateOf(false)
+        private set
+
+    /** Volledige route van de huidige navigatie (voor de kaart). */
+    var route: List<Knoop> by mutableStateOf(emptyList())
+        private set
+    /** Waar je op het plan staat en waar je naartoe kijkt (null = onbekend, dan toont de kaart het startpunt). */
+    var kaartPositie: Vec2? by mutableStateOf(null)
+        private set
+    var kaartRichting: Vec2? by mutableStateOf(null)
+        private set
+
+    /** Toestel plat (naar de vloer gericht): dan is de kaart handiger dan de camera. */
+    var toestelPlat: Boolean by mutableStateOf(false)
+        private set
+
+    val heeftAr: Boolean get() = ar != null
+
+    private val stabilisator = QrStabilisator()
+    private var uitlijning: PlanUitlijning? = null
+    /** QR-code + meting van de huidige uitlijning, om ze te herberekenen als de vloer beter gekend is. */
+    private var anker: Pair<Knoop, StartpuntMeting>? = null
+    private var volger: RouteVolger? = null
+    private var zichtbaar = BooleanArray(0)
+    private var zonderTrappen = false
+    private var restNaTussenDoel = 0f
+    /** Eerste punt op de verdieping waar de route na de trap/lift verdergaat. */
+    private var landing: Knoop? = null
+    private var camera: Punt3? = null
+    private var vooruit: Pair<Float, Float>? = null
+    private var vloerY = Float.NaN
+
+    init {
+        ar?.zetLuisteraar(this)
+    }
+
+    fun toonTaalKeuze() { scherm = Scherm.Taal }
+
+    // MARK: acties vanuit de interface
+
+    fun taalGekozen() {
+        scherm = if (startKnoop == null) Scherm.Scannen else Scherm.Bestemming
+    }
+
+    /** "Ja, ik sta hier". */
+    fun bevestig() {
+        val b = scherm as? Scherm.Bevestigen ?: return
+        if (b.meting != null) lijnUit(b.knoop, b.meting)
+        startKnoop = b.knoop
+        doel = null
+        scherm = Scherm.Bestemming
+    }
+
+    fun opnieuwScannen() {
+        ar?.wis()
+        volger = null
+        uitlijning = null
+        anker = null
+        startKnoop = null
+        doel = null
+        tussenDoel = null
+        volgendeVerdieping = null
+        hulpOpen = false
+        vanRoute = false
+        stabilisator.wis()
+        scanStatus = ScanStatus.Zoeken
+        scherm = Scherm.Scannen
+    }
+
+    /**
+     * Zonder QR-code: de gebruiker kiest zelf de deur waar hij voor staat.
+     * Met AR nemen we aan dat het toestel naar de muur kijkt, ±50 cm ervoor.
+     */
+    fun kiesStartHandmatig(knoop: Knoop) {
+        val c = camera
+        val v = vooruit
+        val meting = if (ar != null && c != null && v != null && knoop.qrNormaal != null) {
+            val l = kotlin.math.hypot(v.first, v.second)
+            if (l < 0.2f) null else {
+                val r = Punt3(v.first / l, 0f, v.second / l)
+                StartpuntMeting(knoop.id, c + r * 0.5f, r * -1f)
+            }
+        } else null
+        hulpOpen = false
+        scherm = Scherm.Bevestigen(knoop, meting)
+    }
+
+    fun kiesBestemming(doel: Knoop, zonderTrappen: Boolean = this.zonderTrappen) {
+        val start = startKnoop ?: return
+        this.zonderTrappen = zonderTrappen
+        this.doel = doel
+        val route = graaf.kortsteRoute(start.id, doel.id, zonderTrappen)
+        geenRoute = route == null
+        scherm = Scherm.Overzicht(doel, route?.let { RouteOverzicht(it, graaf) }, zonderTrappen)
+    }
+
+    fun zetZonderTrappen(aan: Boolean) {
+        val d = doel ?: return
+        kiesBestemming(d, aan)
+    }
+
+    fun terugNaarBestemming() {
+        ar?.wis()
+        volger = null
+        tussenDoel = null
+        volgendeVerdieping = null
+        vanRoute = false
+        scherm = Scherm.Bestemming
+    }
+
+    fun startNavigatie() {
+        val d = doel ?: return
+        if (tekenRoute(d)) scherm = Scherm.Navigeren
+    }
+
+    /** Zonder AR (simulator): handmatig verder naar de volgende verdieping. */
+    fun opVolgendeVerdieping() {
+        if (scherm !is Scherm.VerdiepingWissel) return
+        val d = doel ?: return
+        startKnoop = landing ?: return
+        uitlijning = null
+        anker = null
+        if (tekenRoute(d)) scherm = Scherm.Navigeren
+    }
+
+    /** Zonder AR: "Ik ben er". */
+    fun handmatigAangekomen() {
+        val d = doel ?: return
+        val tussen = tussenDoel
+        val volgende = volgendeVerdieping
+        if (tussen != null && volgende != null) {
+            ar?.wis()
+            scherm = Scherm.VerdiepingWissel(tussen, volgende)
+        } else {
+            ar?.wis()
+            scherm = Scherm.Aangekomen(d)
+        }
+    }
+
+    /** Terugknop van Android (of veeggebaar): één scherm terug; false = niets te doen, app mag sluiten. */
+    fun terug(): Boolean {
+        if (hulpOpen) { hulpOpen = false; return true }
+        when (scherm) {
+            is Scherm.Bevestigen, Scherm.Bestemming -> opnieuwScannen()
+            is Scherm.Overzicht, Scherm.Navigeren, is Scherm.VerdiepingWissel -> terugNaarBestemming()
+            is Scherm.Aangekomen -> nieuweBestemming()
+            Scherm.Taal, Scherm.Scannen -> return false
+        }
+        return true
+    }
+
+    /** Na aankomst: de doeldeur wordt het nieuwe startpunt (zelfde uitlijning). */
+    fun nieuweBestemming() {
+        ar?.wis()
+        doel?.let { startKnoop = it }
+        doel = null
+        volger = null
+        tussenDoel = null
+        volgendeVerdieping = null
+        scherm = Scherm.Bestemming
+    }
+
+    // MARK: ArLuisteraar
+
+    override fun opFrame(camera: Punt3, vooruitX: Float, vooruitZ: Float, vloerY: Float, trackingGoed: Boolean) {
+        this.camera = camera
+        this.vooruit = vooruitX to vooruitZ
+        if (!vloerY.isNaN()) {
+            this.vloerY = vloerY
+            corrigeerVloer(vloerY)
+        }
+        if (this.trackingGoed != trackingGoed) this.trackingGoed = trackingGoed
+        // Horizontale lengte van de kijkrichting = cos(kanteling). Met speling, zodat het niet heen en weer springt.
+        val horizontaal = kotlin.math.hypot(vooruitX, vooruitZ)
+        val plat = if (toestelPlat) horizontaal < PLAT_UIT else horizontaal < PLAT_AAN
+        if (plat != toestelPlat) toestelPlat = plat
+
+        if (scherm != Scherm.Navigeren) return
+        werkKaartBij(camera, vooruitX, vooruitZ)
+        val v = volger ?: return
+        val stand = v.werkBij(camera)
+        for (i in zichtbaar.indices) {
+            val z = v.zichtbaar(i, camera)
+            if (z != zichtbaar[i]) {
+                zichtbaar[i] = z
+                ar?.zetZichtbaar(i, z)
+            }
+        }
+        val r = (stand.resterend + restNaTussenDoel).toInt()
+        if (r != resterend) resterend = r
+        if (stand.instructie != instructie) instructie = stand.instructie
+
+        if (stand.resterend < AANKOMST_AFSTAND) {
+            handmatigAangekomen()
+            return
+        }
+        val nuVanRoute = stand.afwijking > AFWIJKING_MAX
+        if (nuVanRoute != vanRoute) vanRoute = nuVanRoute
+    }
+
+    override fun opQr(knoopId: String, positie: Punt3, normaal: Punt3) {
+        val knoop = graaf.knopen[knoopId]
+        if (knoop == null) {
+            if (scherm == Scherm.Scannen) scanStatus = ScanStatus.Onbekend(knoopId)
+            return
+        }
+        val meting = stabilisator.voegToe(StartpuntMeting(knoopId, positie, normaal))
+        if (meting == null) {
+            if (scherm == Scherm.Scannen) scanStatus = ScanStatus.Gevonden(knoop.naam, stabilisator.aantal, 4)
+            return
+        }
+        when (scherm) {
+            Scherm.Scannen -> {
+                scanStatus = ScanStatus.Zoeken
+                scherm = Scherm.Bevestigen(knoop, meting)
+            }
+            // Onderweg of na een trap: een QR-code herijkt meteen, zonder vraag.
+            Scherm.Navigeren, is Scherm.VerdiepingWissel -> herijk(knoop, meting)
+            else -> Unit
+        }
+    }
+
+    override fun opQrTeVer(knoopId: String) {
+        if (scherm == Scherm.Scannen) scanStatus = ScanStatus.TeVer(graaf.knopen[knoopId]?.naam ?: knoopId)
+    }
+
+    // MARK: intern
+
+    /** Positie op de kaart bijwerken, maar enkel bij een merkbare verandering (anders hertekent Compose elk beeld). */
+    private fun werkKaartBij(camera: Punt3, vooruitX: Float, vooruitZ: Float) {
+        val u = uitlijning ?: return
+        val p = u.planPunt(camera)
+        val oud = kaartPositie
+        if (oud == null || (p - oud).lengte > 0.15f) kaartPositie = p
+        val r = u.planRichting(vooruitX, vooruitZ)
+        if (r.lengte < 0.1f) return
+        val rn = r.genormaliseerd()
+        val oudR = kaartRichting
+        if (oudR == null || rn.dot(oudR) < 0.996f) kaartRichting = rn // ±5°
+    }
+
+    private fun lijnUit(knoop: Knoop, meting: StartpuntMeting) {
+        if (knoop.qrNormaal == null) return
+        uitlijning = PlanUitlijning(knoop, meting, vloerVoor(meting))
+        anker = knoop to meting
+    }
+
+    /**
+     * Bij de scan is de vloer vaak nog niet gevonden (geschat op 1,40 m onder de QR-code).
+     * Zodra ARKit/ARCore de echte vloer kent en die merkbaar anders ligt: uitlijning en pijlen opnieuw,
+     * anders zweven de chevrons of zakken ze door de vloer.
+     */
+    private fun corrigeerVloer(vloer: Float) {
+        val u = uitlijning ?: return
+        val (knoop, meting) = anker ?: return
+        if (kotlin.math.abs(vloer - u.vloerHoogte) < VLOER_MARGE) return
+        uitlijning = PlanUitlijning(knoop, meting, vloer)
+        val d = doel
+        if (scherm == Scherm.Navigeren && d != null) tekenRoute(d)
+    }
+
+    private fun herijk(knoop: Knoop, meting: StartpuntMeting) {
+        if (knoop.qrNormaal == null) return
+        lijnUit(knoop, meting)
+        startKnoop = knoop
+        hulpOpen = false
+        val d = doel ?: return
+        if (knoop.id == d.id) {
+            ar?.wis()
+            scherm = Scherm.Aangekomen(d)
+        } else if (tekenRoute(d)) {
+            scherm = Scherm.Navigeren
+        }
+    }
+
+    /** De QR-code hangt op ±1,40 m; zolang de vloer niet gevonden is, schatten we hem zo. */
+    private fun vloerVoor(m: StartpuntMeting) = if (vloerY.isNaN()) m.positie.y - 1.4f else vloerY
+
+    private fun tekenRoute(doel: Knoop): Boolean {
+        val start = startKnoop ?: return false
+        val route = graaf.kortsteRoute(start.id, doel.id, zonderTrappen)
+        if (route == null) {
+            geenRoute = true
+            return false
+        }
+        this.route = route
+        kaartPositie = start.positie
+        kaartRichting = null
+        // Enkel het stuk op de huidige verdieping: de uitlijning geldt maar voor dit plan.
+        val stuk = route.takeWhile { it.verdieping == start.verdieping }
+        if (stuk.size < route.size) {
+            tussenDoel = stuk.last()
+            // Een trap over meerdere verdiepingen in één keer: tot waar je echt verder wandelt.
+            var i = stuk.size
+            while (i + 1 < route.size && route[i + 1].verdieping != route[i].verdieping) i++
+            landing = route[i]
+            volgendeVerdieping = route[i].verdieping
+            restNaTussenDoel = graaf.lengte(route.drop(stuk.size))
+        } else {
+            tussenDoel = null
+            volgendeVerdieping = null
+            restNaTussenDoel = 0f
+        }
+        vanRoute = false
+        resterend = graaf.lengte(route).toInt()
+        if (stuk.size < 2) {
+            // Je staat al bij de trap of lift.
+            ar?.wis()
+            volger = null
+            scherm = Scherm.VerdiepingWissel(stuk.last(), volgendeVerdieping ?: start.verdieping)
+            return false
+        }
+
+        val u = uitlijning
+        val punten = stuk.map { k -> u?.wereldPunt(k.positie) ?: Punt3(k.x, 0f, k.z) }
+        val v = RouteVolger(punten)
+        volger = v
+        instructie = v.instructie(0f)
+        if (u != null && ar != null) {
+            zichtbaar = BooleanArray(v.chevrons.size) { true }
+            val tussen = tussenDoel
+            val label = if (tussen != null) {
+                (if (tussen.soort == KnoopSoort.lift) "Lift" else "Trap") + " → " + graaf.naam(volgendeVerdieping ?: 0)
+            } else doel.naam
+            ar.toonRoute(v.chevrons, punten.last(), label)
+        } else {
+            zichtbaar = BooleanArray(0)
+        }
+        return true
+    }
+
+    companion object {
+        const val AANKOMST_AFSTAND = 1.5f
+        const val AFWIJKING_MAX = 3f
+        /** Kleinere verschillen in vloerhoogte (meter) zijn meetruis, geen nieuwe vloer. */
+        const val VLOER_MARGE = 0.08f
+        /** Plat vanaf ±63° naar beneden, weer rechtop onder ±50°. */
+        const val PLAT_AAN = 0.45f
+        const val PLAT_UIT = 0.65f
+    }
+}

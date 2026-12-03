@@ -1,0 +1,244 @@
+package be.ehb.binnennav.ui
+
+import be.ehb.binnennav.nav.Afslag
+
+/** Talen van de app. De code is ook wat we bewaren. */
+enum class Taal(val code: String, val naam: String, val vlag: String) {
+    NL("nl", "Nederlands", "🇳🇱"),
+    FR("fr", "Français", "🇫🇷"),
+    EN("en", "English", "🇬🇧");
+
+    companion object {
+        fun van(code: String?) = entries.firstOrNull { it.code == code }
+    }
+}
+
+/**
+ * Alle teksten van de interface. Eén object per taal; de compiler controleert dat geen tekst ontbreekt.
+ * (Bewust geen resourcebestanden: de taal wordt in de app zelf gekozen, los van de taal van het toestel.)
+ */
+interface Teksten {
+    val kiesTaal: String
+    val kiesTaalUitleg: String
+    val verder: String
+    val scanTitel: String
+    val scanUitleg: String
+    val zoekQr: String
+    fun qrGevonden(naam: String, n: Int, van: Int): String
+    fun qrTeVer(naam: String): String
+    fun qrOnbekend(code: String): String
+    val geenQr: String
+    val bewegen: String
+    val bevestigTitel: String
+    fun staJeBij(naam: String): String
+    val jaIkStaHier: String
+    val neeOpnieuw: String
+    val kiesLocatie: String
+    val kiesLocatieUitleg: String
+    val zoekLokaal: String
+    val waarNaartoe: String
+    fun jeStaatBij(naam: String): String
+    val geenResultaten: String
+    val routeTitel: String
+    val afstand: String
+    val tijd: String
+    fun minuten(m: Int): String
+    val minderDanMinuut: String
+    fun verdiepingen(n: Int): String
+    val zonderTrappen: String
+    val zonderTrappenUitleg: String
+    val geenRoute: String
+    val start: String
+    val terug: String
+    fun instructie(afslag: Afslag, meter: Int, doel: String): String
+    fun naarTrap(lift: Boolean, verdieping: String): String
+    fun nogMeter(m: Int): String
+    val stop: String
+    val ikBenEr: String
+    fun wisselTitel(lift: Boolean, verdieping: String): String
+    val wisselUitleg: String
+    val ikBenBoven: String
+    val aangekomenTitel: String
+    fun aangekomenBij(naam: String): String
+    val nieuweBestemming: String
+    val hulpTitel: String
+    val hulpUitleg: String
+    val vanRoute: String
+    val opnieuwScannenKnop: String
+    val sluiten: String
+    val geenAr: String
+}
+
+object NL : Teksten {
+    override val kiesTaal = "Kies je taal"
+    override val kiesTaalUitleg = "Je kan dit later nog wijzigen."
+    override val verder = "Verder"
+    override val scanTitel = "Waar ben je?"
+    override val scanUitleg = "Richt je camera op de QR-code naast de deur van een lokaal."
+    override val zoekQr = "QR-code zoeken…"
+    override fun qrGevonden(naam: String, n: Int, van: Int) = "QR-code $naam gevonden. Houd stil… ($n/$van)"
+    override fun qrTeVer(naam: String) = "QR-code $naam gezien. Kom iets dichterbij."
+    override fun qrOnbekend(code: String) = "QR-code „$code” hoort niet bij dit gebouw."
+    override val geenQr = "Geen QR-code? Kies je locatie"
+    override val bewegen = "Beweeg je toestel langzaam rond…"
+    override val bevestigTitel = "Bevestig je locatie"
+    override fun staJeBij(naam: String) = "Sta je bij $naam?"
+    override val jaIkStaHier = "Ja, ik sta hier"
+    override val neeOpnieuw = "Nee, opnieuw scannen"
+    override val kiesLocatie = "Kies je locatie"
+    override val kiesLocatieUitleg = "Ga met je toestel recht voor de deur staan, camera naar de muur."
+    override val zoekLokaal = "Zoek een lokaal (bv. A204)"
+    override val waarNaartoe = "Waar wil je naartoe?"
+    override fun jeStaatBij(naam: String) = "Je staat bij $naam"
+    override val geenResultaten = "Geen lokalen gevonden."
+    override val routeTitel = "Je route"
+    override val afstand = "Afstand"
+    override val tijd = "Tijd"
+    override fun minuten(m: Int) = "± $m min"
+    override val minderDanMinuut = "< 1 min"
+    override fun verdiepingen(n: Int) = if (n == 1) "1 verdieping" else "$n verdiepingen"
+    override val zonderTrappen = "Zonder trappen"
+    override val zonderTrappenUitleg = "Enkel liften (rolstoel, kinderwagen…)"
+    override val geenRoute = "Geen route gevonden. Zonder trappen is er misschien geen lift op de plannen."
+    override val start = "Start"
+    override val terug = "Terug"
+    override fun instructie(afslag: Afslag, meter: Int, doel: String) = when (afslag) {
+        Afslag.links -> "Over $meter m: sla linksaf"
+        Afslag.rechts -> "Over $meter m: sla rechtsaf"
+        Afslag.rechtdoor -> "Ga rechtdoor tot $doel ($meter m)"
+    }
+    override fun naarTrap(lift: Boolean, verdieping: String) = (if (lift) "de lift" else "de trap") + " naar $verdieping"
+    override fun nogMeter(m: Int) = "Nog $m m"
+    override val stop = "Stop"
+    override val ikBenEr = "Ik ben er"
+    override fun wisselTitel(lift: Boolean, verdieping: String) = "Neem " + (if (lift) "de lift" else "de trap") + " naar $verdieping"
+    override val wisselUitleg = "Scan daar de QR-code naast een deur om verder te gaan."
+    override val ikBenBoven = "Ik ben op die verdieping"
+    override val aangekomenTitel = "Je bent er!"
+    override fun aangekomenBij(naam: String) = naam
+    override val nieuweBestemming = "Nieuwe bestemming"
+    override val hulpTitel = "Geen zorgen"
+    override val hulpUitleg = "Scan de QR-code naast de dichtstbijzijnde deur. De app zoekt dan opnieuw de weg vanaf daar."
+    override val vanRoute = "Je wijkt af van de route."
+    override val opnieuwScannenKnop = "Opnieuw scannen"
+    override val sluiten = "Sluiten"
+    override val geenAr = "AR is niet beschikbaar op dit toestel. Je krijgt de route als tekst."
+}
+
+object FR : Teksten {
+    override val kiesTaal = "Choisis ta langue"
+    override val kiesTaalUitleg = "Tu pourras la changer plus tard."
+    override val verder = "Continuer"
+    override val scanTitel = "Où es-tu ?"
+    override val scanUitleg = "Vise le QR code à côté de la porte d'un local."
+    override val zoekQr = "Recherche du QR code…"
+    override fun qrGevonden(naam: String, n: Int, van: Int) = "QR code $naam trouvé. Ne bouge pas… ($n/$van)"
+    override fun qrTeVer(naam: String) = "QR code $naam vu. Approche-toi un peu."
+    override fun qrOnbekend(code: String) = "Le QR code « $code » n'appartient pas à ce bâtiment."
+    override val geenQr = "Pas de QR code ? Choisis ta position"
+    override val bewegen = "Déplace lentement ton appareil…"
+    override val bevestigTitel = "Confirme ta position"
+    override fun staJeBij(naam: String) = "Es-tu devant $naam ?"
+    override val jaIkStaHier = "Oui, je suis ici"
+    override val neeOpnieuw = "Non, scanner à nouveau"
+    override val kiesLocatie = "Choisis ta position"
+    override val kiesLocatieUitleg = "Mets-toi bien en face de la porte, caméra vers le mur."
+    override val zoekLokaal = "Cherche un local (ex. A204)"
+    override val waarNaartoe = "Où veux-tu aller ?"
+    override fun jeStaatBij(naam: String) = "Tu es devant $naam"
+    override val geenResultaten = "Aucun local trouvé."
+    override val routeTitel = "Ton itinéraire"
+    override val afstand = "Distance"
+    override val tijd = "Temps"
+    override fun minuten(m: Int) = "± $m min"
+    override val minderDanMinuut = "< 1 min"
+    override fun verdiepingen(n: Int) = if (n == 1) "1 étage" else "$n étages"
+    override val zonderTrappen = "Sans escaliers"
+    override val zonderTrappenUitleg = "Ascenseurs uniquement (fauteuil, poussette…)"
+    override val geenRoute = "Aucun itinéraire. Sans escaliers, il n'y a peut-être pas d'ascenseur sur les plans."
+    override val start = "Démarrer"
+    override val terug = "Retour"
+    override fun instructie(afslag: Afslag, meter: Int, doel: String) = when (afslag) {
+        Afslag.links -> "Dans $meter m : tourne à gauche"
+        Afslag.rechts -> "Dans $meter m : tourne à droite"
+        Afslag.rechtdoor -> "Continue tout droit jusqu'à $doel ($meter m)"
+    }
+    override fun naarTrap(lift: Boolean, verdieping: String) = (if (lift) "l'ascenseur" else "l'escalier") + " vers $verdieping"
+    override fun nogMeter(m: Int) = "Encore $m m"
+    override val stop = "Arrêter"
+    override val ikBenEr = "J'y suis"
+    override fun wisselTitel(lift: Boolean, verdieping: String) = "Prends " + (if (lift) "l'ascenseur" else "l'escalier") + " vers $verdieping"
+    override val wisselUitleg = "Là-bas, scanne le QR code à côté d'une porte pour continuer."
+    override val ikBenBoven = "Je suis à cet étage"
+    override val aangekomenTitel = "Tu es arrivé !"
+    override fun aangekomenBij(naam: String) = naam
+    override val nieuweBestemming = "Nouvelle destination"
+    override val hulpTitel = "Pas de souci"
+    override val hulpUitleg = "Scanne le QR code de la porte la plus proche. L'app recalcule le chemin à partir de là."
+    override val vanRoute = "Tu t'écartes de l'itinéraire."
+    override val opnieuwScannenKnop = "Scanner à nouveau"
+    override val sluiten = "Fermer"
+    override val geenAr = "La RA n'est pas disponible sur cet appareil. L'itinéraire s'affiche en texte."
+}
+
+object EN : Teksten {
+    override val kiesTaal = "Choose your language"
+    override val kiesTaalUitleg = "You can change this later."
+    override val verder = "Continue"
+    override val scanTitel = "Where are you?"
+    override val scanUitleg = "Point your camera at the QR code next to a room's door."
+    override val zoekQr = "Looking for a QR code…"
+    override fun qrGevonden(naam: String, n: Int, van: Int) = "QR code $naam found. Hold still… ($n/$van)"
+    override fun qrTeVer(naam: String) = "QR code $naam seen. Move a bit closer."
+    override fun qrOnbekend(code: String) = "QR code “$code” doesn't belong to this building."
+    override val geenQr = "No QR code? Choose your location"
+    override val bewegen = "Move your device around slowly…"
+    override val bevestigTitel = "Confirm your location"
+    override fun staJeBij(naam: String) = "Are you at $naam?"
+    override val jaIkStaHier = "Yes, I'm here"
+    override val neeOpnieuw = "No, scan again"
+    override val kiesLocatie = "Choose your location"
+    override val kiesLocatieUitleg = "Stand right in front of the door, camera facing the wall."
+    override val zoekLokaal = "Search a room (e.g. A204)"
+    override val waarNaartoe = "Where do you want to go?"
+    override fun jeStaatBij(naam: String) = "You're at $naam"
+    override val geenResultaten = "No rooms found."
+    override val routeTitel = "Your route"
+    override val afstand = "Distance"
+    override val tijd = "Time"
+    override fun minuten(m: Int) = "± $m min"
+    override val minderDanMinuut = "< 1 min"
+    override fun verdiepingen(n: Int) = if (n == 1) "1 floor" else "$n floors"
+    override val zonderTrappen = "Step-free"
+    override val zonderTrappenUitleg = "Lifts only (wheelchair, stroller…)"
+    override val geenRoute = "No route found. Step-free, there may be no lift on the plans."
+    override val start = "Start"
+    override val terug = "Back"
+    override fun instructie(afslag: Afslag, meter: Int, doel: String) = when (afslag) {
+        Afslag.links -> "In $meter m: turn left"
+        Afslag.rechts -> "In $meter m: turn right"
+        Afslag.rechtdoor -> "Go straight to $doel ($meter m)"
+    }
+    override fun naarTrap(lift: Boolean, verdieping: String) = (if (lift) "the lift" else "the stairs") + " to $verdieping"
+    override fun nogMeter(m: Int) = "$m m to go"
+    override val stop = "Stop"
+    override val ikBenEr = "I'm there"
+    override fun wisselTitel(lift: Boolean, verdieping: String) = "Take " + (if (lift) "the lift" else "the stairs") + " to $verdieping"
+    override val wisselUitleg = "There, scan the QR code next to a door to continue."
+    override val ikBenBoven = "I'm on that floor"
+    override val aangekomenTitel = "You're there!"
+    override fun aangekomenBij(naam: String) = naam
+    override val nieuweBestemming = "New destination"
+    override val hulpTitel = "Don't worry"
+    override val hulpUitleg = "Scan the QR code next to the nearest door. The app will find the way again from there."
+    override val vanRoute = "You're leaving the route."
+    override val opnieuwScannenKnop = "Scan again"
+    override val sluiten = "Close"
+    override val geenAr = "AR isn't available on this device. You'll get the route as text."
+}
+
+fun Taal.teksten(): Teksten = when (this) {
+    Taal.NL -> NL
+    Taal.FR -> FR
+    Taal.EN -> EN
+}

@@ -1,0 +1,167 @@
+package be.ehb.binnennav
+
+import be.ehb.binnennav.model.GebouwLader
+import be.ehb.binnennav.model.Graaf
+import be.ehb.binnennav.model.Knoop
+import be.ehb.binnennav.model.KnoopSoort
+import be.ehb.binnennav.model.RouteOverzicht
+import be.ehb.binnennav.model.Vec2
+import be.ehb.binnennav.model.Verbinding
+import be.ehb.binnennav.nav.Afslag
+import be.ehb.binnennav.nav.PlanUitlijning
+import be.ehb.binnennav.nav.Punt3
+import be.ehb.binnennav.nav.RouteVolger
+import be.ehb.binnennav.nav.StartpuntMeting
+import java.io.File
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/** Eén testbestand voor de gedeelde logica: plattegrond, A*, uitlijning en instructies. */
+class LogicaTest {
+    private fun bijna(a: Float, b: Float) = assertTrue(abs(a - b) < 0.01f, "$a ≠ $b")
+
+    @Test
+    fun kaaiLaadtEnVindtRouteOverVerdiepingen() {
+        val graaf = GebouwLader.lees(File("src/commonMain/composeResources/files/gebouw.json").readText())
+        assertTrue(graaf.lokalen.size > 400)
+        val start = graaf.qrKnopen.first { it.verdieping == 0 }
+        val doel = graaf.lokalen.first { it.verdieping == 2 }
+        val route = assertNotNull(graaf.kortsteRoute(start.id, doel.id))
+        assertEquals(start.id, route.first().id)
+        assertEquals(doel.id, route.last().id)
+        val o = RouteOverzicht(route, graaf)
+        assertEquals(2, o.verdiepingWissels)
+        assertTrue(o.gebruiktTrap)
+        println("${start.naam} → ${doel.naam}: ${o.meter.toInt()} m, ${o.minuten} min, ${route.size} punten")
+    }
+
+    @Test
+    fun zonderTrappenVermijdtTrap() {
+        val k = listOf(
+            Knoop("A", "A", KnoopSoort.lokaal, 0f, 0f, 0),
+            Knoop("T0", "Trap", KnoopSoort.trap, 5f, 0f, 0),
+            Knoop("T1", "Trap", KnoopSoort.trap, 5f, 0f, 1),
+            Knoop("L0", "Lift", KnoopSoort.lift, 0f, 20f, 0),
+            Knoop("L1", "Lift", KnoopSoort.lift, 0f, 20f, 1),
+            Knoop("B", "B", KnoopSoort.lokaal, 5f, 2f, 1),
+        )
+        val v = listOf(Verbinding("A", "T0"), Verbinding("T0", "T1"), Verbinding("T1", "B"),
+            Verbinding("A", "L0"), Verbinding("L0", "L1"), Verbinding("L1", "B"))
+        val g = Graaf(k, v)
+        assertEquals(listOf("A", "T0", "T1", "B"), g.kortsteRoute("A", "B")!!.map { it.id })
+        assertEquals(listOf("A", "L0", "L1", "B"), g.kortsteRoute("A", "B", zonderTrappen = true)!!.map { it.id })
+    }
+
+    @Test
+    fun uitlijningDraaitPlanNaarWereld() {
+        // QR op het plan kijkt naar +z (de gang in); in de wereld kijkt hij naar +x.
+        val knoop = Knoop("B1", "B1", KnoopSoort.lokaal, 1f, -1f, 0, Vec2(0f, 1f))
+        val meting = StartpuntMeting("B1", Punt3(10f, 1.4f, 5f), Punt3(1f, 0f, 0f))
+        val u = PlanUitlijning(knoop, meting, vloerHoogte = 0f)
+        val anker = u.wereldPunt(Vec2(1f, -1f))
+        bijna(anker.x, 10f); bijna(anker.y, 0f); bijna(anker.z, 5f)
+        // 2 m de gang in op het plan = 2 m langs de wereldnormaal.
+        val p = u.wereldPunt(Vec2(1f, 1f))
+        bijna(p.x, 12f); bijna(p.z, 5f)
+        // Terug naar het plan (voor de kaart): zelfde punt, en de wereldnormaal wordt de plannormaal.
+        val terug = u.planPunt(Punt3(12.3f, 1f, 4.2f))
+        val heen = u.wereldPunt(terug)
+        bijna(heen.x, 12.3f); bijna(heen.z, 4.2f)
+        val r = u.planRichting(1f, 0f)
+        bijna(r.x, 0f); bijna(r.z, 1f)
+    }
+
+    @Test
+    fun kaaiHeeftEenPlanPerVerdieping() {
+        val graaf = GebouwLader.lees(File("src/commonMain/composeResources/files/gebouw.json").readText())
+        assertEquals((-1..5).toSet(), graaf.plannen.keys)
+        val p = assertNotNull(graaf.plannen[0])
+        assertEquals("kaai_0.png", p.bestand)
+        // Elk lokaal ligt binnen de afbeelding van zijn verdieping.
+        for (k in graaf.lokalen) {
+            val plan = assertNotNull(graaf.plannen[k.verdieping])
+            assertTrue(plan.pixelX(k.x) in 0f..plan.breedtePx.toFloat() && plan.pixelY(k.z) in 0f..plan.hoogtePx.toFloat(), k.id)
+        }
+    }
+
+    @Test
+    fun instructieZietBochtRechtsaf() {
+        // Naar "boven" op het plan (−z), dan naar rechts (+x) = rechtsaf.
+        val v = RouteVolger(listOf(Punt3(0f, 0f, 0f), Punt3(0f, 0f, -10f), Punt3(5f, 0f, -10f)))
+        val i = v.instructie(0f)
+        assertEquals(Afslag.rechts, i.afslag)
+        assertEquals(10, i.meter)
+        assertEquals(Afslag.rechtdoor, v.instructie(11f).afslag)
+        // Chevron wijst langs zijn −z: de eerste moet naar −z kijken, dus hoek 0.
+        bijna(v.chevrons.first().hoek, 0f)
+    }
+}
+
+class QrTest {
+    @Test
+    fun leestQrInhoud() {
+        assertEquals("A204", be.ehb.binnennav.nav.QrInhoud.knoopId(" binnennav:A204 "))
+        assertEquals(null, be.ehb.binnennav.nav.QrInhoud.knoopId("https://ehb.be"))
+        assertEquals(null, be.ehb.binnennav.nav.QrInhoud.knoopId("BINNENNAV:"))
+    }
+}
+
+/** Hele AR-keten zonder toestel: QR-scan → bevestigen → route → pijlen → vloer gecorrigeerd → aankomst. */
+class ArKetenTest {
+    private class NepAr : be.ehb.binnennav.nav.ArBediening {
+        var routes = mutableListOf<List<be.ehb.binnennav.nav.Chevron>>()
+        override fun zetLuisteraar(luisteraar: be.ehb.binnennav.nav.ArLuisteraar?) {}
+        override fun toonRoute(chevrons: List<be.ehb.binnennav.nav.Chevron>, doel: Punt3, doelNaam: String) { routes.add(chevrons) }
+        override fun zetZichtbaar(index: Int, zichtbaar: Boolean) {}
+        override fun wis() {}
+    }
+
+    @Test
+    fun pijlenVolgenDeVloerEnAankomstWerkt() {
+        // Gang langs +x; de QR-code bij A kijkt de gang in (+z op het plan).
+        val g = Graaf(
+            listOf(
+                Knoop("A", "A", KnoopSoort.lokaal, 0f, 0f, 0, Vec2(0f, 1f)),
+                Knoop("G", "G", KnoopSoort.gang, 0f, 2f, 0),
+                Knoop("B", "B", KnoopSoort.lokaal, 10f, 2f, 0),
+            ),
+            listOf(Verbinding("A", "G"), Verbinding("G", "B")),
+        )
+        val ar = NepAr()
+        val m = be.ehb.binnennav.nav.NavModel(g, ar)
+        // Wereld: QR op 1,4 m hoogte, muur kijkt naar +z; vloer nog onbekend.
+        repeat(4) { m.opQr("A", Punt3(0f, 1.4f, 0f), Punt3(0f, 0f, 1f)) }
+        assertTrue(m.scherm is be.ehb.binnennav.nav.Scherm.Bevestigen)
+        m.bevestig()
+        m.kiesBestemming(g.knopen.getValue("B"))
+        m.startNavigatie()
+        assertEquals(be.ehb.binnennav.nav.Scherm.Navigeren, m.scherm)
+        bijna(ar.routes.last().first().positie.y, 0.04f) // geschat: 1,4 m onder de code
+
+        // ARCore/ARKit vindt de vloer 10 cm lager: pijlen opnieuw, op de echte vloer.
+        m.opFrame(Punt3(0f, 1.3f, 1f), 0f, 1f, -0.1f, true)
+        assertEquals(2, ar.routes.size)
+        bijna(ar.routes.last().first().positie.y, -0.06f)
+        // Kleine ruis tekent niet opnieuw.
+        m.opFrame(Punt3(0f, 1.3f, 1f), 0f, 1f, -0.12f, true)
+        assertEquals(2, ar.routes.size)
+
+        // Toestel naar de vloer kantelen = grote kaart; pas bij duidelijk rechtop weer camera.
+        assertTrue(!m.toestelPlat)
+        m.opFrame(Punt3(0f, 1.3f, 1f), 0f, 0.2f, -0.1f, true)
+        assertTrue(m.toestelPlat)
+        m.opFrame(Punt3(0f, 1.3f, 1f), 0f, 0.55f, -0.1f, true)
+        assertTrue(m.toestelPlat)
+        m.opFrame(Punt3(0f, 1.3f, 1f), 0f, 0.9f, -0.1f, true)
+        assertTrue(!m.toestelPlat)
+
+        // Gewandeld tot bij B (plan x=10, z=2 = wereld x=10, z=2).
+        m.opFrame(Punt3(9.5f, 1.3f, 2f), 1f, 0f, -0.1f, true)
+        assertTrue(m.scherm is be.ehb.binnennav.nav.Scherm.Aangekomen)
+    }
+
+    private fun bijna(a: Float, b: Float) = assertTrue(abs(a - b) < 0.01f, "$a ≠ $b")
+}
