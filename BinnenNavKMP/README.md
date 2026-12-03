@@ -1,0 +1,31 @@
+# BinnenNav (Kotlin Multiplatform)
+
+Binnennavigatie met AR voor de Kaai-campus van de EHB, voor Android en iPhone.
+Eén gedeelde Kotlin-code (Compose-interface, graaf + A*, uitlijning, routevolger) en per platform enkel de AR:
+
+- `shared/` – alle schermen (NL/FR/EN), `gebouw.json` (graaf Kaai v2), navigatielogica en tests.
+- `androidApp/` – `ArCoreScherm.kt`: ARCore + ML Kit (QR) + OpenGL ES 2 (chevrons).
+- `iosApp/` – `ArScherm.swift`: ARKit + Vision (QR) + RealityKit (chevrons).
+
+## Starten
+
+Vereisten: JDK 21, Android SDK, Xcode, `xcodegen`.
+
+```bash
+./gradlew :shared:jvmTest                 # tests
+./gradlew :androidApp:installDebug        # Android (toestel met ARCore; zonder ARCore: route als tekst)
+cd iosApp && xcodegen generate && open iosApp.xcodeproj   # iPhone (eigen Team kiezen bij Signing)
+```
+
+De build-mappen heten `build.nosync/` zodat iCloud ze niet synchroniseert.
+
+## Hoe de AR werkt
+
+1. Scan een QR-code `BINNENNAV:<knoop-id>` naast een deur: positie + muurrichting → uitlijning plan ↔ AR-wereld.
+2. Kies een bestemming: A* over de graaf, chevrons om de 0,7 m op de vloer (enkel binnen 8 m zichtbaar).
+3. Onderweg herijkt elke volgende QR-code de uitlijning; na een trap/lift opnieuw scannen.
+
+## Plannen
+
+De officiële plannen (PDF/PNG) en alles wat ervan afgeleid is, staan **niet** in de repo (zie `.gitignore`).
+Stand van de vectorkaart: zie `KAART_OVERDRACHT.md`.

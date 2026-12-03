@@ -1,0 +1,22 @@
+.gradle/
+build/
+local.properties
+.idea/
+.kotlin/
+*.iml
+xcuserdata/
+iosApp/iosApp.xcodeproj/project.xcworkspace/xcuserdata/
+# Plattegronden (PDF/PNG) blijven buiten de repo
+*.pdf
+plannen/
+shared/src/commonMain/composeResources/files/plannen/
+build.nosync/
+iosApp/build.nosync/
+# Afgeleid van de plannen (geometrie, controlebeelden): niet in de repo
+kaart-werk/*.json
+kaart-werk/*.png
+*.png.bak
+.DS_Store
+# iCloud-kopieën ("bestand 2.kt")
+* 2.*
+* 2
