@@ -36,8 +36,24 @@ sealed interface ScanStatus {
  * Geen platformcode hier, zodat Android en iPhone zich precies hetzelfde gedragen.
  */
 class NavModel(val graaf: Graaf, private val ar: ArBediening?) : ArLuisteraar {
-    var scherm: Scherm by mutableStateOf(Scherm.Scannen)
+    private var _scherm: Scherm by mutableStateOf(Scherm.Scannen)
+    var scherm: Scherm
+        get() = _scherm
+        private set(nieuw) {
+            // Stapteller voor "STAP x VAN y": elke wissel tussen lopen en trap/lift is een volgende stap.
+            val oud = _scherm
+            if ((oud == Scherm.Navigeren && nieuw is Scherm.VerdiepingWissel) || (oud is Scherm.VerdiepingWissel && nieuw == Scherm.Navigeren)) {
+                stap = (stap + 1).coerceAtMost(stappen)
+            }
+            _scherm = nieuw
+        }
+    /** Huidige stap van de route (1-based) en het totaal; lopen en elke trap/lift tellen elk als stap. */
+    var stap: Int by mutableStateOf(1)
         private set
+    var stappen: Int by mutableStateOf(1)
+        private set
+    /** Bestemming die bewaard blijft als je onderweg via "Hulp" een nieuwe startplek kiest. */
+    private var bewaardDoel: Knoop? = null
     var scanStatus: ScanStatus by mutableStateOf(ScanStatus.Zoeken)
         private set
     var startKnoop: Knoop? by mutableStateOf(null)
@@ -96,12 +112,20 @@ class NavModel(val graaf: Graaf, private val ar: ArBediening?) : ArLuisteraar {
         ar?.zetLuisteraar(this)
     }
 
-    fun toonTaalKeuze() { scherm = Scherm.Taal }
+    /** Scherm van vóór de taalkeuze: na het kiezen ga je daar verder (je route blijft bewaard). */
+    private var voorTaal: Scherm? = null
+
+    fun toonTaalKeuze() {
+        if (scherm != Scherm.Taal) voorTaal = scherm
+        scherm = Scherm.Taal
+    }
 
     // MARK: acties vanuit de interface
 
     fun taalGekozen() {
-        scherm = if (startKnoop == null) Scherm.Scannen else Scherm.Bestemming
+        val vorig = voorTaal
+        voorTaal = null
+        scherm = vorig ?: if (startKnoop == null) Scherm.Scannen else Scherm.Bestemming
     }
 
     /** "Ja, ik sta hier". */
@@ -110,7 +134,9 @@ class NavModel(val graaf: Graaf, private val ar: ArBediening?) : ArLuisteraar {
         if (b.meting != null) lijnUit(b.knoop, b.meting)
         startKnoop = b.knoop
         doel = null
-        scherm = Scherm.Bestemming
+        val bewaard = bewaardDoel
+        bewaardDoel = null
+        if (bewaard != null && bewaard.id != b.knoop.id) kiesBestemming(bewaard) else scherm = Scherm.Bestemming
     }
 
     fun opnieuwScannen() {
@@ -120,6 +146,7 @@ class NavModel(val graaf: Graaf, private val ar: ArBediening?) : ArLuisteraar {
         anker = null
         startKnoop = null
         doel = null
+        bewaardDoel = null
         tussenDoel = null
         volgendeVerdieping = null
         hulpOpen = false
@@ -143,6 +170,7 @@ class NavModel(val graaf: Graaf, private val ar: ArBediening?) : ArLuisteraar {
                 StartpuntMeting(knoop.id, c + r * 0.5f, r * -1f)
             }
         } else null
+        bewaardDoel = doel
         hulpOpen = false
         scherm = Scherm.Bevestigen(knoop, meting)
     }
@@ -172,6 +200,11 @@ class NavModel(val graaf: Graaf, private val ar: ArBediening?) : ArLuisteraar {
 
     fun startNavigatie() {
         val d = doel ?: return
+        val overzicht = (scherm as? Scherm.Overzicht)?.overzicht
+        // Zelfde stukken als de tabjes in het overzicht: trappenhuizen zonder looproute tellen niet.
+        val delen = overzicht?.delen?.count { it.knopen.size > 1 || it === overzicht.delen.first() || it === overzicht.delen.last() } ?: 1
+        stappen = (2 * delen - 1).coerceAtLeast(1)
+        stap = 1
         if (tekenRoute(d)) scherm = Scherm.Navigeren
     }
 

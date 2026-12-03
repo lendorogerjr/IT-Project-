@@ -45,11 +45,12 @@ import kotlin.math.min
 
 private val Blauw = Color(0xFF2F80ED)
 
-// Donkere, sobere kaart: muren als lichte lijntekening, zoals het officiële plan.
-private val Achtergrond = Color(0xFF1B1F21)
-private val MuurKleur = Color(0xFF7D8783)
-private val TekstKleur = Color(0xFF7E8A85)
-private val RouteKleur = Color(0xFF4BE3A0)
+// Lichte kaart in de stijl van het Figma-ontwerp: witte vloer, grijsgroene muren, donkergroene route.
+private val Achtergrond = Color(0xFFFFFFFF)
+private val MuurKleur = Color(0xFFA9B5AE)
+private val TekstKleur = Color(0xFF6B7871)
+private val RouteKleur = Color(0xFF185446)
+private val DoelKleur = Color(0xFFDFFA94)
 
 /** De kaart van alle verdiepingen wordt één keer ingelezen (±0,4 MB). */
 private var plattegrond by mutableStateOf<Plattegrond?>(null)
@@ -148,7 +149,7 @@ fun PlanKaart(
         // Plattegrond in meter, met één transformatie getekend.
         val haar = 1.dp.toPx() / k
         withTransform({ translate(dx, dy); scale(k, k, pivot = Offset.Zero) }) {
-            doelRuimte?.let { drawPath(it.pad, RouteKleur.copy(alpha = 0.16f)) }
+            doelRuimte?.let { drawPath(it.pad, DoelKleur) }
             // Muurvlakken: vullen + dunne rand tegen naden tussen de driehoekjes.
             drawPath(getekend.muren, MuurKleur, style = Fill)
             drawPath(getekend.muren, MuurKleur, style = Stroke(max(haar * 0.6f, 0.03f)))
@@ -175,9 +176,9 @@ fun PlanKaart(
                 stuk.forEachIndexed { i, n -> scherm(n.positie).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
             }
             // Lichtgevende route: brede zachte gloed, dan de lijn zelf.
-            drawPath(pad, RouteKleur.copy(alpha = 0.12f), style = Stroke(18.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-            drawPath(pad, RouteKleur.copy(alpha = 0.25f), style = Stroke(9.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-            drawPath(pad, RouteKleur, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(pad, DoelKleur.copy(alpha = 0.5f), style = Stroke(18.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(pad, DoelKleur, style = Stroke(10.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(pad, RouteKleur, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
         stuk.firstOrNull()?.let { stip(scherm(it.positie), Achtergrond, RouteKleur) }
         stuk.lastOrNull()?.takeIf { stuk.size > 1 }?.let { eind ->
