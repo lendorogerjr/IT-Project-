@@ -27,5 +27,5 @@ De build-mappen heten `build.nosync/` zodat iCloud ze niet synchroniseert.
 
 ## Plannen
 
-De officiële plannen (PDF/PNG) en alles wat ervan afgeleid is, staan **niet** in de repo (zie `.gitignore`).
-Stand van de vectorkaart: zie `KAART_OVERDRACHT.md`.
+Het officiële plan staat in `kaart-werk/plannen.pdf`; de app tekent zelf de vectorkaart `shared/src/commonMain/composeResources/files/kaart.json`
+die daaruit gemaakt is. Hoe je die opnieuw maakt: zie `KAART_OVERDRACHT.md`.

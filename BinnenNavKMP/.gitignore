@@ -6,13 +6,9 @@ local.properties
 *.iml
 xcuserdata/
 iosApp/iosApp.xcodeproj/project.xcworkspace/xcuserdata/
-# Plattegronden (PDF/PNG) blijven buiten de repo
-*.pdf
-plannen/
-shared/src/commonMain/composeResources/files/plannen/
 build.nosync/
 iosApp/build.nosync/
-# Afgeleid van de plannen (geometrie, controlebeelden): niet in de repo
+# Tussenresultaten van de kaartscripts (oude poging, controlebeelden)
 kaart-werk/*.json
 kaart-werk/*.png
 *.png.bak
