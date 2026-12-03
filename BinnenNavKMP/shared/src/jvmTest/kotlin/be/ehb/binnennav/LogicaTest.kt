@@ -149,6 +149,15 @@ class ArKetenTest {
         m.opFrame(Punt3(0f, 1.3f, 1f), 0f, 1f, -0.12f, true)
         assertEquals(2, ar.routes.size)
 
+        // Toestel naar de vloer kantelen = grote kaart; pas bij duidelijk rechtop weer camera.
+        assertTrue(!m.toestelPlat)
+        m.opFrame(Punt3(0f, 1.3f, 1f), 0f, 0.2f, -0.1f, true)
+        assertTrue(m.toestelPlat)
+        m.opFrame(Punt3(0f, 1.3f, 1f), 0f, 0.55f, -0.1f, true)
+        assertTrue(m.toestelPlat)
+        m.opFrame(Punt3(0f, 1.3f, 1f), 0f, 0.9f, -0.1f, true)
+        assertTrue(!m.toestelPlat)
+
         // Gewandeld tot bij B (plan x=10, z=2 = wereld x=10, z=2).
         m.opFrame(Punt3(9.5f, 1.3f, 2f), 1f, 0f, -0.1f, true)
         assertTrue(m.scherm is be.ehb.binnennav.nav.Scherm.Aangekomen)

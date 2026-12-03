@@ -72,6 +72,10 @@ class NavModel(val graaf: Graaf, private val ar: ArBediening?) : ArLuisteraar {
     var kaartRichting: Vec2? by mutableStateOf(null)
         private set
 
+    /** Toestel plat (naar de vloer gericht): dan is de kaart handiger dan de camera. */
+    var toestelPlat: Boolean by mutableStateOf(false)
+        private set
+
     val heeftAr: Boolean get() = ar != null
 
     private val stabilisator = QrStabilisator()
@@ -228,6 +232,10 @@ class NavModel(val graaf: Graaf, private val ar: ArBediening?) : ArLuisteraar {
             corrigeerVloer(vloerY)
         }
         if (this.trackingGoed != trackingGoed) this.trackingGoed = trackingGoed
+        // Horizontale lengte van de kijkrichting = cos(kanteling). Met speling, zodat het niet heen en weer springt.
+        val horizontaal = kotlin.math.hypot(vooruitX, vooruitZ)
+        val plat = if (toestelPlat) horizontaal < PLAT_UIT else horizontaal < PLAT_AAN
+        if (plat != toestelPlat) toestelPlat = plat
 
         if (scherm != Scherm.Navigeren) return
         werkKaartBij(camera, vooruitX, vooruitZ)
@@ -388,5 +396,8 @@ class NavModel(val graaf: Graaf, private val ar: ArBediening?) : ArLuisteraar {
         const val AFWIJKING_MAX = 3f
         /** Kleinere verschillen in vloerhoogte (meter) zijn meetruis, geen nieuwe vloer. */
         const val VLOER_MARGE = 0.08f
+        /** Plat vanaf ±63° naar beneden, weer rechtop onder ±50°. */
+        const val PLAT_AAN = 0.45f
+        const val PLAT_UIT = 0.65f
     }
 }

@@ -22,6 +22,7 @@ func log(_ s: String) { FileHandle.standardError.write((s + "\n").data(using: .u
 // MARK: graaf
 struct Knoop { let id, naam, soort: String; let x, z: Double; let niveau: Int }
 let gebouw = try! JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: arg[3]))) as! [String: Any]
+let verbindingen = (gebouw["verbindingen"] as! [[String: Any]]).map { ($0["van"] as! String, $0["naar"] as! String) }
 let knopen = (gebouw["knopen"] as! [[String: Any]]).map {
     Knoop(id: $0["id"] as! String, naam: $0["naam"] as! String, soort: $0["soort"] as! String,
           x: $0["x"] as! Double, z: $0["z"] as! Double, niveau: $0["verdieping"] as! Int)
@@ -168,7 +169,7 @@ for pagina in 0...6 {
         if o["f"] != nil, abs(grijs - 0.33) < 0.02 || grijs < 0.05 && grijs >= 0 { vlakken.append(m) }
         else if o["f"] == nil, let w = o["w"] as? Double, grijs >= 0, grijs < 0.05 {
             if w >= 0.3 { dik.append((m, max(0.15, w * M_PER_PT))) } else { dun.append(m) }
-        }
+        } else if o["f"] == nil, abs(grijs - 0.33) < 0.02 { dik.append((m, 0.12)) }   // grijze scheidingswanden
     }
     func rasteriseer(_ teken: (CGContext) -> Void) -> [Bool] {
         let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: W, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
@@ -184,62 +185,109 @@ for pagina in 0...6 {
         for (l, w) in dik { ctx.beginPath(); ctx.addLines(between: l); ctx.setLineWidth(w); ctx.strokePath() }
     }
     let bijMuur = verdik(structuur, 3)
+    // Dunne stukken van muur tot muur, behalve traptreden (evenwijdige buren op 0,2–0,45 m).
+    var kandidaten = [(CGPoint, CGPoint)]()
+    for l in dun { for (a, b) in zip(l, l.dropFirst()) {
+        let lengte = hypot(a.x - b.x, a.y - b.y)
+        guard lengte > 0.3, lengte < 8, let ca = cel(a.x, a.y), let cb = cel(b.x, b.y), bijMuur[ca], bijMuur[cb] else { continue }
+        kandidaten.append((a, b))
+    } }
+    var emmer = [Int: [Int]]()
+    func sleutel(_ p: CGPoint) -> Int { Int(p.x / 2) * 10_000 + Int(p.y / 2) }
+    for (i, (a, b)) in kandidaten.enumerated() { emmer[sleutel(CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)), default: []].append(i) }
+    let muurLijnen = kandidaten.filter { (a, b) in
+        let m = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2), l = hypot(a.x - b.x, a.y - b.y)
+        let ux = (b.x - a.x) / l, uy = (b.y - a.y) / l
+        var buren = 0
+        for dx in -1...1 { for dy in -1...1 { for j in emmer[sleutel(CGPoint(x: m.x + CGFloat(dx) * 2, y: m.y + CGFloat(dy) * 2))] ?? [] {
+            let (c, e) = kandidaten[j]; let l2 = hypot(c.x - e.x, c.y - e.y)
+            guard abs(abs((e.x - c.x) / l2 * ux + (e.y - c.y) / l2 * uy) - 1) < 0.004, abs(l2 - l) < 0.5 else { continue }
+            let m2 = CGPoint(x: (c.x + e.x) / 2, y: (c.y + e.y) / 2)
+            let loodrecht = abs((m2.x - m.x) * uy - (m2.y - m.y) * ux)
+            if loodrecht > 0.2 && loodrecht < 0.45 { buren += 1 }
+        } } }
+        return buren < 2
+    }
     let muur = rasteriseer { ctx in
         for v in vlakken { ctx.beginPath(); ctx.addLines(between: v); ctx.closePath(); ctx.fillPath() }
         for (l, w) in dik { ctx.beginPath(); ctx.addLines(between: l); ctx.setLineWidth(w); ctx.strokePath() }
         ctx.setLineWidth(0.15)
-        for l in dun { for (a, b) in zip(l, l.dropFirst()) {
-            let lengte = hypot(a.x - b.x, a.y - b.y)
-            guard lengte > 0.3, lengte < 6, let ca = cel(a.x, a.y), let cb = cel(b.x, b.y), bijMuur[ca], bijMuur[cb] else { continue }
-            ctx.beginPath(); ctx.move(to: a); ctx.addLine(to: b); ctx.strokePath()
-        } }
+        for (a, b) in muurLijnen { ctx.beginPath(); ctx.move(to: a); ctx.addLine(to: b); ctx.strokePath() }
     }
-    let dicht = verdik(muur, R_DEUR)   // muren + gesloten deuren
+    // Muren + gesloten deuren, plus alle dunne lijnen (gevels, dakranden, meubels) licht verdikt.
+    let dunRaster = verdik(rasteriseer { ctx in ctx.setLineWidth(0.12); for l in dun { ctx.beginPath(); ctx.addLines(between: l); ctx.strokePath() } }, 1)
+    let verdikMuur = verdik(muur, R_DEUR)
+    let dicht = zip(verdikMuur, dunRaster).map { $0 || $1 }
 
-    // 2. Buiten = vanaf de paginarand bereikbaar met gesloten deuren.
+    // 2. Buiten = vanaf de paginarand bereikbaar met gesloten deuren (enkel voor liften en ingangen:
+    //    daken en open gevels lekken, dus de ruimtes zelf worden met een maximale afstand begrensd).
+    // Hier tellen alle lijnen mee (ook ramen, dakranden en meubels), zodat de gevel dicht is.
+    let alleLijnen = verdik(rasteriseer { ctx in
+        for v in vlakken { ctx.beginPath(); ctx.addLines(between: v); ctx.closePath(); ctx.fillPath() }
+        for (l, w) in dik { ctx.beginPath(); ctx.addLines(between: l); ctx.setLineWidth(w); ctx.strokePath() }
+        ctx.setLineWidth(0.12)
+        for l in dun { ctx.beginPath(); ctx.addLines(between: l); ctx.strokePath() }
+    }, R_DEUR)
     var buiten = [Bool](repeating: false, count: N)
     do {
         var rij = [Int]()
-        for x in 0..<W { for c in [x, (H-1)*W + x] where !dicht[c] && !buiten[c] { buiten[c] = true; rij.append(c) } }
-        for y in 0..<H { for c in [y*W, y*W + W - 1] where !dicht[c] && !buiten[c] { buiten[c] = true; rij.append(c) } }
+        for x in 0..<W { for c in [x, (H-1)*W + x] where !alleLijnen[c] && !buiten[c] { buiten[c] = true; rij.append(c) } }
+        for y in 0..<H { for c in [y*W, y*W + W - 1] where !alleLijnen[c] && !buiten[c] { buiten[c] = true; rij.append(c) } }
         var i = 0
-        while i < rij.count { let c = rij[i]; i += 1; for n in buren4(c) where !dicht[n] && !buiten[n] { buiten[n] = true; rij.append(n) } }
+        while i < rij.count { let c = rij[i]; i += 1; for n in buren4(c) where !alleLijnen[n] && !buiten[n] { buiten[n] = true; rij.append(n) } }
     }
 
-    // 3. Zaden: tekstlabels van de PDF; daarna punten van de graaf die nog nergens in vallen.
-    struct Zaad { let naam: String; let x, z: Double; var soort: String? }
+    // 3. Zaden: tekstlabels van de PDF en punten van de graaf. Elke cel gaat naar het dichtste zaad
+    //    (afstand langs de vloer), maar nooit verder dan het bereik van dat zaad: zo lekt een ruimte
+    //    met een open gevel niet over het hele dak.
+    struct Zaad { let naam: String; let x, z: Double; var soort: String?; let bereik: Int }
+    let hier = knopen.filter { $0.niveau == niveau }
+    let gangNummers = Set(hier.filter { $0.soort == "gang" }.compactMap { $0.naam.split(separator: " ").last.map(String.init) })
     var zaden = [Zaad]()
-    for l in leesLabels("\(arg[2])/l\(pagina + 1).html") { zaden.append(Zaad(naam: l.tekst, x: l.x, z: l.z, soort: isTrap(l.tekst) ? "trap" : nil)) }
+    for l in leesLabels("\(arg[2])/l\(pagina + 1).html") {
+        // Gang enkel als er een gangpunt met dat nummer in de buurt ligt (201 is in gebouw C een gang, in A een lokaal).
+        let gang = gangNummers.contains(l.tekst) && hier.contains { $0.soort == "gang" && $0.naam.hasSuffix(" " + l.tekst) && hypot($0.x - l.x, $0.z - l.z) < 15 }
+        zaden.append(Zaad(naam: l.tekst, x: l.x, z: l.z, soort: isTrap(l.tekst) ? "trap" : gang ? "gang" : nil, bereik: gang ? 150 : 400))
+    }
     var regio = [Int32](repeating: -1, count: N)
-    func groei(_ starts: [(Int, Int32)], _ mag: (Int) -> Bool, maxStappen: Int = .max) {
+    var afst = [Int32](repeating: 0, count: N)
+    func groei(_ starts: [(Int, Int32)], _ mag: (Int) -> Bool) {
         var rij = [Int]()
-        for (c, id) in starts where regio[c] == -1 { regio[c] = id; rij.append(c) }
-        var stap = 0
-        while !rij.isEmpty && stap < maxStappen {
+        for (c, id) in starts where regio[c] == -1 { regio[c] = id; afst[c] = 0; rij.append(c) }
+        while !rij.isEmpty {
             var volgende = [Int]()
-            for c in rij { for n in buren4(c) where regio[n] == -1 && mag(n) { regio[n] = regio[c]; volgende.append(n) } }
-            rij = volgende; stap += 1
+            for c in rij where afst[c] < zaden[Int(regio[c])].bereik {
+                for n in buren4(c) where regio[n] == -1 && mag(n) { regio[n] = regio[c]; afst[n] = afst[c] + 1; volgende.append(n) }
+            }
+            rij = volgende
         }
     }
     let vrij: (Int) -> Bool = { !dicht[$0] && !buiten[$0] }
-    var starts = [(Int, Int32)]()
-    for (i, z) in zaden.enumerated() {
-        if let c0 = cel(z.x, z.z), let c = zoekCel(c0, 12, vrij) { starts.append((c, Int32(i))) }
+    func zaaien(_ vanaf: Int) -> [(Int, Int32)] {
+        zaden.indices.dropFirst(vanaf).compactMap { i in
+            guard let c0 = cel(zaden[i].x, zaden[i].z), let c = zoekCel(c0, 12, vrij) else { return nil }
+            return (c, Int32(i))
+        }
     }
-    groei(starts, vrij)
-    // Graafknopen in nog lege ruimtes (gangen zonder label, enz.).
-    let hier = knopen.filter { $0.niveau == niveau }
+    // Trappen eerst, zonder de dunne lijnen (anders blijft er één trede over).
+    let trapVrij: (Int) -> Bool = { !verdikMuur[$0] && !buiten[$0] }
+    let trapZaden = zaaien(0).filter { zaden[Int($0.1)].soort == "trap" }
+    let opgeslagen = zaden
+    zaden = zaden.map { Zaad(naam: $0.naam, x: $0.x, z: $0.z, soort: $0.soort, bereik: $0.soort == "trap" ? 60 : $0.bereik) }
+    groei(trapZaden, trapVrij)
+    zaden = opgeslagen
+    groei(zaaien(0), vrij)
+    // Graafknopen in nog lege stukken (gangen zonder label, lokalen zonder tekst, trappen).
+    let eersteKnoop = zaden.count
     for k in hier {
         guard let c0 = cel(k.x, k.z), let c = zoekCel(c0, 6, vrij), regio[c] == -1 else { continue }
-        let soort = k.soort == "lokaal" ? nil : k.soort
-        zaden.append(Zaad(naam: k.soort == "lokaal" ? k.naam : "", x: k.x, z: k.z, soort: soort))
-        groei([(c, Int32(zaden.count - 1))], vrij)
+        zaden.append(Zaad(naam: k.soort == "lokaal" ? k.naam : "", x: k.x, z: k.z,
+                          soort: k.soort == "lokaal" ? nil : k.soort, bereik: k.soort == "gang" ? 100 : 400))
     }
+    groei(zaaien(eersteKnoop), vrij)
     // Terug in de verdikte zone groeien (tot tegen de echte muur).
-    var rand = [(Int, Int32)]()
-    for c in 0..<N where regio[c] >= 0 { rand.append((c, regio[c])) }
     do {
-        var rij = rand.map { $0.0 }
+        var rij = (0..<N).filter { regio[$0] >= 0 }
         for _ in 0...R_DEUR {
             var volgende = [Int]()
             for c in rij { for n in buren4(c) where regio[n] == -1 && !muur[n] && !buiten[n] { regio[n] = regio[c]; volgende.append(n) } }
@@ -247,23 +295,31 @@ for pagina in 0...6 {
         }
     }
 
-    // 4. Ingangen (enkel gelijkvloers): waar een ruimte de buitenkant raakt door een opening.
-    var ingangCellen = [Int]()
-    if niveau == 0 { for c in 0..<N where regio[c] >= 0 && buren4(c).contains(where: { buiten[$0] && !muur[$0] }) { ingangCellen.append(c) } }
-
-    // 5. Per regio: grootste stuk, gaten opvullen via de buitencontour, soort en naam bepalen.
+    // 5. Soort en naam per regio.
     var celPerRegio = [Int32: [Int]]()
     for c in 0..<N where regio[c] >= 0 { celPerRegio[regio[c], default: []].append(c) }
-    var ruimtes = [[String: Any]]()
     let lokalen = hier.filter { $0.soort == "lokaal" }
-    for (id, cellen) in celPerRegio {
-        if cellen.count < 40 { continue }   // < 0,4 m²
-        let z = zaden[Int(id)]
-        // Knopen in deze regio.
-        let binnen = hier.filter { k in cel(k.x, k.z).map { regio[$0] == id } ?? false }
-        var soort = z.soort ?? "ruimte"
-        var naam = z.naam
-        if z.soort == nil {
+    var knopenIn = [Int32: [Knoop]]()
+    for k in hier { if let c = cel(k.x, k.z), regio[c] >= 0 { knopenIn[regio[c], default: []].append(k) } }
+    var soortVan = [Int32: String](), naamVan = [Int32: String]()
+    // Aantal andere lokalen en trappen met een deur op deze ruimte: een gang of hal heeft er veel, een lokaal weinig.
+    let lokaalIds = Set(hier.filter { $0.soort == "lokaal" || $0.soort == "trap" }.map(\.id))
+    func deurenNaar(_ binnen: [Knoop], behalve nummer: String) -> Int {
+        let ids = Set(binnen.map(\.id))
+        var andere = Set<String>()
+        for (a, b) in verbindingen {
+            if ids.contains(a), lokaalIds.contains(b), !ids.contains(b), !b.hasSuffix(nummer) { andere.insert(b) }
+            if ids.contains(b), lokaalIds.contains(a), !ids.contains(a), !a.hasSuffix(nummer) { andere.insert(a) }
+        }
+        return andere.count
+    }
+    for id in celPerRegio.keys {
+        let z = zaden[Int(id)], binnen = knopenIn[id] ?? []
+        var soort = z.soort ?? "ruimte", naam = z.naam
+        // Een lokaal met hetzelfde nummer wint altijd (A201 in de ruimte met label 201).
+        if z.soort != "trap", deurenNaar(binnen, behalve: z.naam) < 3, let zelfde = binnen.first(where: { $0.soort == "lokaal" && $0.naam.lowercased().hasSuffix(z.naam.lowercased()) && !z.naam.isEmpty }) {
+            soort = "lokaal"; naam = zelfde.naam
+        } else if z.soort == nil {
             let lok = binnen.filter { $0.soort == "lokaal" }
             if let best = lok.min(by: { hypot($0.x - z.x, $0.z - z.z) < hypot($1.x - z.x, $1.z - z.z) }) { soort = "lokaal"; naam = best.naam }
             else if binnen.contains(where: { $0.soort == "gang" }) { soort = "gang" }
@@ -275,6 +331,30 @@ for pagina in 0...6 {
            hypot(k.x - z.x, k.z - z.z) < 25, let letter = k.naam.first, letter.isLetter {
             naam = String(letter) + naam
         }
+        // Een "lokaal" waar 3 of meer andere lokalen op uitkomen is een hal of gang (bv. inkomhal A004).
+        if soort == "lokaal", binnen.contains(where: { $0.soort == "gang" }),
+           deurenNaar(binnen, behalve: String(naam.drop(while: { $0.isLetter }))) >= 3 { soort = "gang" }
+        // Lokaalpunten staan vaak in de deur (net buiten de ruimte): naam van het lokaal = lokaal.
+        if soort == "ruimte", lokalen.contains(where: { $0.naam == naam }) { soort = "lokaal" }
+        soortVan[id] = soort; naamVan[id] = naam
+    }
+    // Aangrenzende gangstukken samenvoegen tot één vlak (union-find).
+    var ouder = [Int32: Int32]()
+    func wortel(_ i: Int32) -> Int32 { var r = i; while let o = ouder[r], o != r { r = o }; return r }
+    for c in 0..<N where regio[c] >= 0 && ["gang", "ruimte"].contains(soortVan[regio[c]]) {
+        for n in [c + 1, c + W] where n < N && regio[n] >= 0 && regio[n] != regio[c] && soortVan[regio[n]] == "gang" {
+            let a = wortel(regio[c]), b = wortel(regio[n]); if a != b { ouder[max(a, b)] = min(a, b) }
+        }
+    }
+    if !ouder.isEmpty {
+        for c in 0..<N where regio[c] >= 0 && ouder[regio[c]] != nil { regio[c] = wortel(regio[c]) }
+        celPerRegio = [:]
+        for c in 0..<N where regio[c] >= 0 { celPerRegio[regio[c], default: []].append(c) }
+    }
+    var ruimtes = [[String: Any]]()
+    for (id, cellen) in celPerRegio {
+        if cellen.count < 40 || cellen.count > 250_000 { continue }   // < 0,4 m² of > 2500 m² (lek)
+        let soort = soortVan[id]!, naam = naamVan[id]!
         // Grootste 4-samenhangende stuk.
         var lid = Set(cellen), beste = [Int]()
         while let s = lid.first {
@@ -312,6 +392,8 @@ for pagina in 0...6 {
             guard hoek > 0.3 else { continue }
             // Enkel binnen het gebouw: het midden mag niet buiten liggen en moet tegen een ruimte aan liggen.
             guard let mc = cel(m.x, m.y), !buiten[mc], zoekCel(mc, Int(d / RES), { regio[$0] >= 0 }) != nil else { continue }
+            // Een liftkoker heeft dikke muren: minstens 3 hoeken tegen de structuur (dakkoepels en kasten niet).
+            guard [a, b, c, e].filter({ p in cel(p.x, p.y).map { bijMuur[$0] } ?? false }).count >= 3 else { continue }
             gebruikt.insert(i); gebruikt.insert(j)
             liften.append(["soort": "lift", "naam": "Lift", "label": [rond(m.x), rond(m.y)],
                            "punten": [a, c, b, e].flatMap { [rond($0.x), rond($0.y)] }])
@@ -322,22 +404,6 @@ for pagina in 0...6 {
     ruimtes.removeAll { r in
         let l = r["label"] as! [Double]
         return liften.contains { lf in let m = lf["label"] as! [Double]; return hypot(m[0] - l[0], m[1] - l[1]) < 0.6 }
-    }
-
-    // 7. Ingangen samenvoegen (clusters binnen 2 m, minstens 0,6 m breed).
-    var ingangen = [[Double]]()
-    var rest = Set(ingangCellen)
-    while let s = rest.first {
-        var groep = [s]; rest.remove(s); var i = 0
-        while i < groep.count {
-            let c = groep[i]; i += 1
-            for n in rest where abs(n % W - c % W) <= 20 && abs(n / W - c / W) <= 20 { rest.remove(n); groep.append(n) }
-        }
-        let soorten = Set(groep.map { zaden[Int(regio[$0])].soort ?? "" })
-        if groep.count >= 6, !soorten.contains("trap") {
-            let x = groep.map { Double($0 % W) }.reduce(0, +) / Double(groep.count), y = groep.map { Double($0 / W) }.reduce(0, +) / Double(groep.count)
-            ingangen.append([rond((x + 0.5) * RES), rond((y + 0.5) * RES)])
-        }
     }
 
     // 8. Omtrek van het gebouw: alle ruimtes plus de muren ertussen.
@@ -357,8 +423,44 @@ for pagina in 0...6 {
         if ring.count >= 6 { omtrek.append(ring) }
     }
 
+    // 9. Ingangen (gelijkvloers): een opening in de dikke buitenmuur waardoor een ruimte binnen 1,5 m
+    //    rechtdoor buiten komt. Ramen zijn dicht (dunne lijnen van muur tot muur tellen als muur).
+    var ingangen = [[Double]]()
+    if niveau == 0 {
+        var contact = [Int]()
+        for c in 0..<N where regio[c] >= 0 && ["gang", "ruimte"].contains(soortVan[regio[c]]) {
+            let x = c % W, y = c / W
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                var k = 1, raak = false
+                while k <= 15 {
+                    let nx = x + dx * k, ny = y + dy * k
+                    guard nx >= 0, ny >= 0, nx < W, ny < H else { break }
+                    let n = ny * W + nx
+                    if muur[n] || (regio[n] >= 0 && regio[n] != regio[c]) { break }
+                    if buiten[n] { raak = true; break }
+                    k += 1
+                }
+                if raak { contact.append(c); break }
+            }
+        }
+        // Groeperen per 3 m.
+        var groepen = [Int: [Int]]()
+        for c in contact { groepen[(c % W) / 30 * 10_000 + (c / W) / 30, default: []].append(c) }
+        for (_, g) in groepen where g.count >= 8 {
+            let x = g.map { Double($0 % W) }.reduce(0, +) / Double(g.count), y = g.map { Double($0 / W) }.reduce(0, +) / Double(g.count)
+            let p = [rond((x + 0.5) * RES), rond((y + 0.5) * RES)]
+            if !ingangen.contains(where: { hypot($0[0] - p[0], $0[1] - p[1]) < 3 }) { ingangen.append(p) }
+        }
+    }
+
     ruimtes.sort { ($0["soort"] as! String, $0["naam"] as! String) < ($1["soort"] as! String, $1["naam"] as! String) }
-    uitVerdiepingen.append(["niveau": niveau, "omtrek": omtrek, "ruimtes": ruimtes + liften, "ingangen": ingangen])
+    // Muren zoals op het officiële plan: grijze/zwarte vlakken en dikke lijnen (+ ramen), om als lijntekening te tonen.
+    let muren = vlakken.map { $0.flatMap { [rond($0.x), rond($0.y)] } }.filter { $0.count >= 6 }
+    var lijnen = [[String: Any]]()
+    for (l, w) in dik { lijnen.append(["w": rond(w), "p": l.flatMap { [rond($0.x), rond($0.y)] }]) }
+    for (a, b) in muurLijnen { lijnen.append(["w": 0.1, "p": [rond(a.x), rond(a.y), rond(b.x), rond(b.y)]]) }
+    uitVerdiepingen.append(["niveau": niveau, "omtrek": omtrek, "ruimtes": ruimtes + liften, "ingangen": ingangen,
+                            "muren": muren, "lijnen": lijnen])
     let telling = Dictionary(grouping: ruimtes + liften, by: { $0["soort"] as! String }).mapValues(\.count)
     log("niveau \(niveau): \(telling), \(omtrek.count) omtrek, \(ingangen.count) ingangen")
 

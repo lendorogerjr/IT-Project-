@@ -387,20 +387,20 @@ private fun NavigatieScherm(model: NavModel, t: Teksten) {
                 Text("⚠️  ${t.vanRoute}", color = Color.White, modifier = Modifier.padding(14.dp))
             }
         }
-        // Zonder AR is de kaart het hoofdbeeld; met AR een klein kaartje dat je kan openen (knop 🗺).
-        var kaartOpen by remember { mutableStateOf(!model.heeftAr) }
+        // AR + plan samen: rechtop = camera met pijlen en een meebewegend kaartje;
+        // toestel plat (of knop 🗺, of geen AR) = grote kaart. Je positie op de kaart komt uit de AR-tracking.
+        var kaartOpen by remember { mutableStateOf(false) }
+        val grooteKaart = !model.heeftAr || kaartOpen || model.toestelPlat
         val verdieping = model.startKnoop?.verdieping ?: doel.verdieping
-        if (kaartOpen) {
-            Spacer(Modifier.height(12.dp))
-            PlanKaart(
-                model.graaf, verdieping, model.route,
-                Modifier.fillMaxWidth().weight(1f).clip(Rond).border(1.dp, Color(0xFFE2E6E4), Rond),
-                positie = model.kaartPositie, richting = model.kaartRichting,
-            )
-            Spacer(Modifier.height(12.dp))
-        } else {
-            Spacer(Modifier.weight(1f))
-        }
+        Spacer(Modifier.height(12.dp))
+        if (!grooteKaart) Spacer(Modifier.weight(1f))
+        PlanKaart(
+            model.graaf, verdieping, model.route,
+            Modifier.fillMaxWidth().then(if (grooteKaart) Modifier.weight(1f) else Modifier.height(170.dp))
+                .clip(Rond).border(1.dp, Color(0xFFE2E6E4), Rond),
+            positie = model.kaartPositie, richting = model.kaartRichting, volg = !grooteKaart,
+        )
+        Spacer(Modifier.height(12.dp))
         Kaart {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

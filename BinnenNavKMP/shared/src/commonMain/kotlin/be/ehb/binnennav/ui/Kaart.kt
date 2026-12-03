@@ -4,49 +4,91 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import be.ehb.binnennav.model.Graaf
+import be.ehb.binnennav.model.KaartVerdieping
 import be.ehb.binnennav.model.Knoop
 import be.ehb.binnennav.model.KnoopSoort
-import be.ehb.binnennav.model.Plan
+import be.ehb.binnennav.model.Plattegrond
+import be.ehb.binnennav.model.PlattegrondLader
 import be.ehb.binnennav.model.Vec2
 import be.ehb.binnennav.resources.Res
-import org.jetbrains.compose.resources.decodeToImageBitmap
 import kotlin.math.max
 import kotlin.math.min
 
 private val Blauw = Color(0xFF2F80ED)
 
-/** Eén keer per verdieping inladen; een plan is ±1 MB in het geheugen. */
-private val planCache = mutableStateMapOf<String, ImageBitmap>()
+// Donkere, sobere kaart: muren als lichte lijntekening, zoals het officiële plan.
+private val Achtergrond = Color(0xFF1B1F21)
+private val MuurKleur = Color(0xFF7D8783)
+private val TekstKleur = Color(0xFF7E8A85)
+private val RouteKleur = Color(0xFF4BE3A0)
+
+/** De kaart van alle verdiepingen wordt één keer ingelezen (±0,4 MB). */
+private var plattegrond by mutableStateOf<Plattegrond?>(null)
+
+/** Vooraf opgebouwde paden van één verdieping, in meter. */
+private class Getekend(v: KaartVerdieping) {
+    class Ruimte(val soort: String, val naam: String, val pad: Path, val label: Offset, val kader: Rect)
+
+    val muren = Path().apply { v.muren.forEach { veelhoek(it) } }
+    /** Lijnen per dikte (afgerond op 5 cm): één pad per dikte tekent snel. */
+    val lijnen: List<Pair<Float, Path>> = v.lijnen.groupBy { kotlin.math.round(it.w * 20f) / 20f }.map { (w, l) ->
+        w.coerceAtLeast(0.05f) to Path().apply {
+            for (lijn in l) if (lijn.p.size >= 4) {
+                moveTo(lijn.p[0], lijn.p[1]); for (i in 2 until lijn.p.size step 2) lineTo(lijn.p[i], lijn.p[i + 1])
+            }
+        }
+    }
+    val ruimtes = v.ruimtes.map { r ->
+        var x0 = Float.MAX_VALUE; var z0 = Float.MAX_VALUE; var x1 = -Float.MAX_VALUE; var z1 = -Float.MAX_VALUE
+        for (i in r.punten.indices step 2) {
+            x0 = min(x0, r.punten[i]); x1 = max(x1, r.punten[i]); z0 = min(z0, r.punten[i + 1]); z1 = max(z1, r.punten[i + 1])
+        }
+        Ruimte(r.soort, r.naam, Path().apply { veelhoek(r.punten) }, Offset(r.label[0], r.label[1]), Rect(x0, z0, x1, z1))
+    }
+    val ingangen = v.ingangen.map { Offset(it[0], it[1]) }
+    val kader: Rect = ruimtes.map { it.kader }.reduceOrNull { a, b ->
+        Rect(min(a.left, b.left), min(a.top, b.top), max(a.right, b.right), max(a.bottom, b.bottom))
+    } ?: Rect(0f, 0f, 148f, 210f)
+
+    private fun Path.veelhoek(p: List<Float>) {
+        if (p.size < 6) return
+        moveTo(p[0], p[1])
+        for (i in 2 until p.size step 2) lineTo(p[i], p[i + 1])
+        close()
+    }
+}
 
 /**
- * 2D-plattegrond van één verdieping met de route, start, doel en (als gekend) waar je staat.
+ * 2D-plattegrond van één verdieping (vectorkaart) met de route, start, doel en (als gekend) waar je staat.
  * Begint ingezoomd op het stuk route van deze verdieping; knijpen en slepen om rond te kijken.
  */
 @Composable
@@ -57,58 +99,90 @@ fun PlanKaart(
     modifier: Modifier = Modifier,
     positie: Vec2? = null,
     richting: Vec2? = null,
+    /** Meebewegen: [positie] in het midden, ±12 m rond je (voor het kaartje tijdens het navigeren). */
+    volg: Boolean = false,
 ) {
-    val plan = graaf.plannen[verdieping]
-    if (plan == null) {
-        Box(modifier.background(Color(0xFFEDEFEE)), contentAlignment = Alignment.Center) { Text("—", color = Color.Gray) }
+    LaunchedEffect(Unit) {
+        if (plattegrond == null) {
+            plattegrond = runCatching { PlattegrondLader.lees(Res.readBytes("files/kaart.json").decodeToString()) }.getOrNull()
+        }
+    }
+    val kaart = plattegrond?.verdieping(verdieping)
+    val getekend = remember(kaart) { kaart?.let(::Getekend) }
+    if (getekend == null) {
+        Box(modifier.background(Achtergrond), contentAlignment = Alignment.Center) { Text(graaf.naam(verdieping), color = Color.Gray) }
         return
     }
-    // Sleutel = bestand: bij een andere verdieping opnieuw beginnen (niet het vorige plan blijven tonen).
-    val beeld by produceState(planCache[plan.bestand], plan.bestand) {
-        value = planCache[plan.bestand] ?: runCatching { Res.readBytes("files/plannen/${plan.bestand}").decodeToImageBitmap() }
-            .getOrNull()?.also { planCache[plan.bestand] = it }
-    }
     val stuk = route.filter { it.verdieping == verdieping }
+    val meter = rememberTextMeasurer()
+    val labelStijl = TextStyle(color = TekstKleur, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+    val doelStijl = TextStyle(color = RouteKleur, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    val doel = route.lastOrNull()?.takeIf { it.verdieping == verdieping && it.soort == KnoopSoort.lokaal }
+    val doelRuimte = doel?.let { d -> getekend.ruimtes.firstOrNull { it.naam == d.naam } }
 
     // Extra zoom en verschuiving door de gebruiker, bovenop de automatische inzoom.
     var zoom by remember(verdieping, route) { mutableFloatStateOf(1f) }
     var schuif by remember(verdieping, route) { mutableStateOf(Offset.Zero) }
 
     Canvas(
-        modifier.clipToBounds().background(Color.White).pointerInput(verdieping, route) {
+        modifier.clipToBounds().background(Achtergrond).pointerInput(verdieping, route) {
             detectTransformGestures { _, pan, z, _ ->
-                zoom = (zoom * z).coerceIn(0.3f, 8f)
+                zoom = (zoom * z).coerceIn(0.3f, 12f)
                 schuif += pan
             }
         }
     ) {
-        // Wat in beeld moet: het routestuk (of alles) met 12 m rand, in pixels van het originele plan.
-        val (min, max) = kader(plan, stuk)
-        // Nooit verder inzoomen dan 25 m over de korte kant: anders wordt het plan wazig.
-        val maxK = min(size.width, size.height) / (25f / plan.meterPerPixel)
-        val k = min(min(size.width / (max.x - min.x), size.height / (max.z - min.z)), maxK) * zoom
-        val midden = Vec2((min.x + max.x) / 2, (min.z + max.z) / 2)
-        fun scherm(px: Float, py: Float) =
-            Offset((px - midden.x) * k + size.width / 2 + schuif.x, (py - midden.z) * k + size.height / 2 + schuif.y)
-        fun scherm(v: Vec2) = scherm(plan.pixelX(v.x), plan.pixelY(v.z))
-
-        beeld?.let { b ->
-            val o = scherm(0f, 0f)
-            drawImage(b, dstOffset = IntOffset(o.x.toInt(), o.y.toInt()),
-                dstSize = IntSize((plan.breedtePx * k).toInt(), (plan.hoogtePx * k).toInt()), filterQuality = FilterQuality.High)
+        // Wat in beeld moet: het routestuk met 12 m rand, of de hele verdieping. k = pixels per meter.
+        val kader = when {
+            volg && positie != null -> Rect(positie.x - 12f, positie.z - 12f, positie.x + 12f, positie.z + 12f)
+            stuk.isEmpty() -> getekend.kader
+            else -> kader(stuk)
         }
+        val maxK = min(size.width, size.height) / 15f   // nooit meer dan 15 m over de korte kant
+        val k = min(min(size.width / kader.width, size.height / kader.height), maxK) * zoom
+        val dx = size.width / 2 + schuif.x - kader.center.x * k
+        val dy = size.height / 2 + schuif.y - kader.center.y * k
+        fun scherm(x: Float, z: Float) = Offset(x * k + dx, z * k + dy)
+        fun scherm(v: Vec2) = scherm(v.x, v.z)
+
+        // Plattegrond in meter, met één transformatie getekend.
+        val haar = 1.dp.toPx() / k
+        withTransform({ translate(dx, dy); scale(k, k, pivot = Offset.Zero) }) {
+            doelRuimte?.let { drawPath(it.pad, RouteKleur.copy(alpha = 0.16f)) }
+            // Muurvlakken: vullen + dunne rand tegen naden tussen de driehoekjes.
+            drawPath(getekend.muren, MuurKleur, style = Fill)
+            drawPath(getekend.muren, MuurKleur, style = Stroke(max(haar * 0.6f, 0.03f)))
+            for ((w, pad) in getekend.lijnen) drawPath(pad, MuurKleur, style = Stroke(max(w * 0.7f, haar), cap = StrokeCap.Round))
+        }
+        // Namen enkel als ze in de ruimte passen (zo verschijnen ze vanzelf bij het inzoomen).
+        doelRuimte?.let { r ->
+            val tekst = meter.measure(r.naam, doelStijl)
+            val c = scherm(r.label.x, r.label.y)
+            drawText(tekst, topLeft = Offset(c.x - tekst.size.width / 2, c.y - tekst.size.height - 16.dp.toPx()))
+        }
+        for (r in getekend.ruimtes) {
+            if (r.soort == "gang" || r.naam.isEmpty() || r === doelRuimte) continue
+            if (r.kader.width * k < 24.dp.toPx()) continue   // snel overslaan zonder te meten
+            val tekst = meter.measure(r.naam, labelStijl)
+            if (tekst.size.width + 4.dp.toPx() > r.kader.width * k || tekst.size.height > r.kader.height * k) continue
+            val c = scherm(r.label.x, r.label.y)
+            drawText(tekst, topLeft = Offset(c.x - tekst.size.width / 2, c.y - tekst.size.height / 2))
+        }
+        for (i in getekend.ingangen) ingang(scherm(i.x, i.y))
 
         if (stuk.size >= 2) {
             val pad = Path().apply {
                 stuk.forEachIndexed { i, n -> scherm(n.positie).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
             }
-            drawPath(pad, Color.White, style = Stroke(9.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-            drawPath(pad, Groen, style = Stroke(5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            // Lichtgevende route: brede zachte gloed, dan de lijn zelf.
+            drawPath(pad, RouteKleur.copy(alpha = 0.12f), style = Stroke(18.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(pad, RouteKleur.copy(alpha = 0.25f), style = Stroke(9.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(pad, RouteKleur, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
-        stuk.firstOrNull()?.let { stip(scherm(it.positie), Color.White, Groen) }
+        stuk.firstOrNull()?.let { stip(scherm(it.positie), Achtergrond, RouteKleur) }
         stuk.lastOrNull()?.takeIf { stuk.size > 1 }?.let { eind ->
             val trap = eind.soort == KnoopSoort.trap || eind.soort == KnoopSoort.lift
-            stip(scherm(eind.positie), if (trap) Oranje else GroenDonker, Color.White, groot = true)
+            stip(scherm(eind.positie), if (trap) Oranje else RouteKleur, Achtergrond, groot = true)
         }
         positie?.let { p ->
             val c = scherm(p)
@@ -134,14 +208,18 @@ private fun DrawScope.stip(c: Offset, vul: Color, rand: Color, groot: Boolean = 
     drawCircle(vul, r, c)
 }
 
-/** Kader (in planpixels) rond de punten met 12 m marge; zonder punten het hele plan. */
-private fun kader(plan: Plan, punten: List<Knoop>): Pair<Vec2, Vec2> {
-    if (punten.isEmpty()) return Vec2(0f, 0f) to Vec2(plan.breedtePx.toFloat(), plan.hoogtePx.toFloat())
-    val marge = 12f / plan.meterPerPixel
+/** Ingang: donkergroen rondje met een pijl naar binnen. */
+private fun DrawScope.ingang(c: Offset) {
+    val r = 6.dp.toPx()
+    drawCircle(Achtergrond, r + 2.dp.toPx(), c)
+    drawCircle(Groen, r, c)
+    val s = r * 0.5f
+    drawPath(Path().apply { moveTo(c.x - s, c.y - s * 0.6f); lineTo(c.x + s, c.y - s * 0.6f); lineTo(c.x, c.y + s); close() }, Color.White)
+}
+
+/** Kader (in meter) rond de punten met 12 m marge. */
+private fun kader(punten: List<Knoop>): Rect {
     var x0 = Float.MAX_VALUE; var z0 = Float.MAX_VALUE; var x1 = -Float.MAX_VALUE; var z1 = -Float.MAX_VALUE
-    for (p in punten) {
-        val x = plan.pixelX(p.x); val z = plan.pixelY(p.z)
-        x0 = min(x0, x); z0 = min(z0, z); x1 = max(x1, x); z1 = max(z1, z)
-    }
-    return Vec2(x0 - marge, z0 - marge) to Vec2(x1 + marge, z1 + marge)
+    for (p in punten) { x0 = min(x0, p.x); z0 = min(z0, p.z); x1 = max(x1, p.x); z1 = max(z1, p.z) }
+    return Rect(x0 - 12f, z0 - 12f, x1 + 12f, z1 + 12f)
 }
