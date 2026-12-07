@@ -12,3 +12,4 @@ DerivedData/
 build/
 .DS_Store
 __pycache__/
+!docs/QR_test.pdf
