@@ -59,12 +59,13 @@ jobs:
         run: |
           brew install xcodegen
           cd iosApp && xcodegen generate
+      # Enkel arm64: Gradle bouwt de Kotlin-framework voor iosSimulatorArm64 (geen x86_64).
       - name: App bouwen voor de simulator
         run: |
           cd iosApp
           xcodebuild -project iosApp.xcodeproj -scheme iosApp -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO build | tail -50
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build | tail -50
           exit ${PIPESTATUS[0]}
 
   routecalculator:
