@@ -508,6 +508,16 @@ class NavModel(
                 (if (tussen.soort == KnoopSoort.lift) "Lift" else "Trap") + " → " + graaf.naam(volgendeVerdieping ?: 0)
             } else doel.naam
             ar.toonRoute(v.chevrons, punten.last(), label)
+            // Bordje bij elke bocht: pijl + waar je naartoe gaat, op ooghoogte (zoals bewegwijzering in een gebouw).
+            val kort = tussen?.let { if (it.soort == KnoopSoort.lift) "Lift" else "Trap" } ?: doel.naam
+            ar.toonBorden(v.bochtPunten.map { (p, afslag) ->
+                val tekst = when (afslag) {
+                    Afslag.links -> "← $kort"
+                    Afslag.rechts -> "$kort →"
+                    Afslag.rechtdoor -> "↑ $kort"
+                }
+                Bord(Punt3(p.x, p.y + BORD_HOOGTE, p.z), afslag, tekst)
+            })
         } else {
             zichtbaar = BooleanArray(0)
         }
@@ -524,6 +534,8 @@ class NavModel(
         const val AFWIJKING_MAX = 3f
         /** Na zoveel meter zonder QR-code stellen we voor om opnieuw te scannen (AR-drift ±1–2 %). */
         const val HERIJK_NA = 30f
+        /** Bordjes bij de bochten: zoveel meter boven de vloer (iets onder ooghoogte). */
+        const val BORD_HOOGTE = 1.5f
         /** Kleinere verschillen in vloerhoogte (meter) zijn meetruis, geen nieuwe vloer. */
         const val VLOER_MARGE = 0.08f
         /** Plat vanaf ±63° naar beneden, weer rechtop onder ±50°. */

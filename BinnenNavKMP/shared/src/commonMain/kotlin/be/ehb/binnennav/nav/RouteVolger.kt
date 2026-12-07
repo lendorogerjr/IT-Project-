@@ -91,6 +91,9 @@ class RouteVolger(punten: List<Punt3>) {
         return Stand(max(0f, totaal - besteBoog), besteAfstand, instructie(besteBoog))
     }
 
+    /** Plaats (op de vloer) en richting van elke bocht, voor de bordjes in AR. */
+    val bochtPunten: List<Pair<Punt3, Afslag>> get() = bochten.map { (boog, afslag) -> puntOp(boog).first to afslag }
+
     /** Afgelegde meters langs dit stuk route (na [werkBij]), voor de grijze lijn op de kaart. */
     val afgelegd: Float get() = gebruikerBoog
 

@@ -12,6 +12,8 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
     private weak var luisteraar: ArLuisteraar?
     private let wortel = AnchorEntity(world: .zero)
     private var chevrons: [Entity] = []
+    /// Bordjes en de naam bij het doel: elk beeld naar de camera gedraaid (leesbaar van overal).
+    private var naarCamera: [Entity] = []
 
     // QR-zoeker: om de 0,2 s één beeld analyseren op een achtergrondthread.
     private var qrBezig = false
@@ -76,10 +78,16 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
         }
         let marker = maakDoelMarker(naam: doelNaam)
         marker.position = SIMD3(doel.x, doel.y, doel.z)
-        if let laatste = lijst.last {
-            marker.orientation = simd_quatf(angle: laatste.hoek, axis: [0, 1, 0])
-        }
         wortel.addChild(marker)
+    }
+
+    func toonBorden(borden: [Bord]) {
+        for b in borden {
+            let bord = maakBord(tekst: b.tekst)
+            bord.position = SIMD3(b.positie.x, b.positie.y, b.positie.z)
+            wortel.addChild(bord)
+            naarCamera.append(bord)
+        }
     }
 
     func zetZichtbaar(index: Int32, zichtbaar: Bool) {
@@ -91,6 +99,7 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
     func wis() {
         for kind in Array(wortel.children) { kind.removeFromParent() }
         chevrons = []
+        naarCamera = []
     }
 
     // MARK: - ARSessionDelegate (hoofdthread)
@@ -101,6 +110,12 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
         // De camera kijkt langs haar eigen -z-as.
         let vooruit = SIMD2<Float>(-t.columns.2.x, -t.columns.2.z)
         let goed: Bool = { if case .normal = frame.camera.trackingState { return true } else { return false } }()
+
+        // Bordjes en doelnaam met hun voorkant (+z) naar de camera, enkel rond de verticale as.
+        for e in naarCamera {
+            let p = e.position(relativeTo: nil)
+            e.orientation = simd_quatf(angle: atan2(camera.x - p.x, camera.z - p.z), axis: [0, 1, 0])
+        }
 
         luisteraar?.opFrame(camera: camera, vooruitX: vooruit.x, vooruitZ: vooruit.y,
                             vloerY: vloerHoogte(frame), trackingGoed: goed)
@@ -218,23 +233,57 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
         return chevron
     }
 
-    /// Paaltje met bol en de naam, bij de bestemming (of de trap).
+    /// Bij de bestemming (of de trap): lichtgevende ring op de vloer, paaltje met bol en de naam,
+    /// die altijd naar je toe gedraaid staat. Zo zie je van ver waar je moet zijn.
     private func maakDoelMarker(naam: String) -> Entity {
         let marker = Entity()
         let kleur = UIColor(red: 0.12, green: 0.56, blue: 0.35, alpha: 1)
+        let limoen = UIColor(red: 0.87, green: 0.98, blue: 0.58, alpha: 1)
+
+        // Ring van 1,2 m doorsnede uit 24 korte balkjes, net boven de vloer.
+        var ringMateriaal = UnlitMaterial(color: limoen)
+        ringMateriaal.blending = .transparent(opacity: 0.9)
+        let stukjes = 24, straal: Float = 0.6
+        let stuk = MeshResource.generateBox(size: [2 * Float.pi * straal / Float(stukjes) + 0.01, 0.01, 0.06])
+        for i in 0..<stukjes {
+            let hoek = Float(i) / Float(stukjes) * 2 * Float.pi
+            let e = ModelEntity(mesh: stuk, materials: [ringMateriaal])
+            e.position = [sin(hoek) * straal, 0.02, cos(hoek) * straal]
+            e.orientation = simd_quatf(angle: hoek, axis: [0, 1, 0])
+            marker.addChild(e)
+        }
+
         let paal = ModelEntity(mesh: .generateBox(size: [0.04, 1.0, 0.04]), materials: [UnlitMaterial(color: kleur)])
         paal.position = [0, 0.5, 0]
         marker.addChild(paal)
         let bol = ModelEntity(mesh: .generateSphere(radius: 0.12), materials: [UnlitMaterial(color: kleur)])
         bol.position = [0, 1.1, 0]
         marker.addChild(bol)
-        let tekstMesh = MeshResource.generateText(naam, extrusionDepth: 0.02,
-                                                  font: .systemFont(ofSize: 0.25, weight: .bold),
-                                                  containerFrame: .zero, alignment: .center,
-                                                  lineBreakMode: .byWordWrapping)
-        let tekst = ModelEntity(mesh: tekstMesh, materials: [UnlitMaterial(color: .white)])
-        tekst.position = [-tekstMesh.bounds.center.x, 1.3, 0]
-        marker.addChild(tekst)
+
+        let naamBord = maakBord(tekst: naam)
+        naamBord.position = [0, 1.45, 0]
+        marker.addChild(naamBord)
+        naarCamera.append(naamBord)
         return marker
+    }
+
+    /// Bordje zoals bewegwijzering: donkergroen vlak met witte tekst, voorkant naar +z.
+    private func maakBord(tekst: String) -> Entity {
+        let bord = Entity()
+        let tekstMesh = MeshResource.generateText(tekst, extrusionDepth: 0.005,
+                                                  font: .systemFont(ofSize: 0.16, weight: .bold),
+                                                  containerFrame: .zero, alignment: .center,
+                                                  lineBreakMode: .byTruncatingTail)
+        let grootte = tekstMesh.bounds.extents
+        let achtergrond = ModelEntity(
+            mesh: .generatePlane(width: grootte.x + 0.16, height: grootte.y + 0.1, cornerRadius: 0.05),
+            materials: [UnlitMaterial(color: UIColor(red: 0.09, green: 0.33, blue: 0.27, alpha: 0.95))]
+        )
+        bord.addChild(achtergrond)
+        let tekstEntiteit = ModelEntity(mesh: tekstMesh, materials: [UnlitMaterial(color: .white)])
+        // Tekst gecentreerd op het vlak, iets ervoor zodat hij niet flikkert.
+        tekstEntiteit.position = [-tekstMesh.bounds.center.x, -tekstMesh.bounds.center.y, 0.01]
+        bord.addChild(tekstEntiteit)
+        return bord
     }
 }

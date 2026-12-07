@@ -28,7 +28,16 @@ interface ArBediening {
     /** Toont chevrons op de vloer en een paaltje met [doelNaam] op [doel]. Wist de vorige route. */
     fun toonRoute(chevrons: List<Chevron>, doel: Punt3, doelNaam: String)
 
+    /**
+     * Zwevende bordjes op ooghoogte bij elke bocht ("← A047"), altijd naar de camera gedraaid.
+     * Na [toonRoute] oproepen; [wis] haalt ze weg. Standaard niets (Android tekent nog geen 3D-tekst).
+     */
+    fun toonBorden(borden: List<Bord>) {}
+
     fun zetZichtbaar(index: Int, zichtbaar: Boolean)
 
     fun wis()
 }
+
+/** Bordje bij een bocht: plaats in de AR-wereld (al op ooghoogte), welke kant op en de tekst. */
+data class Bord(val positie: Punt3, val afslag: Afslag, val tekst: String)
