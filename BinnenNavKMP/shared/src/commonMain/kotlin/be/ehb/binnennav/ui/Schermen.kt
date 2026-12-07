@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -106,7 +107,7 @@ fun Hoofdscherm(
     val t = taal.teksten()
     val o = taal.ontwerp()
     var locatieKeuze by remember { mutableStateOf(false) }
-    val kop = Kop(o, onTaal = { model.toonTaalKeuze() })
+    val kop = Kop(o, t.voorkeurenTitel, onTaal = { model.toonTaalKeuze() })
 
     MaterialTheme(colorScheme = kleurenSchema(LocalPalet.current)) {
         Box(Modifier.fillMaxSize().background(if (model.heeftAr) Color.Black else Papier)) {
@@ -147,7 +148,7 @@ fun Hoofdscherm(
 // MARK: - Gedeelde opbouw
 
 /** Wat elk scherm bovenaan toont: logo, talen en kruimelpad. */
-private class Kop(val o: Ontwerp, val onTaal: () -> Unit)
+private class Kop(val o: Ontwerp, val instellingen: String, val onTaal: () -> Unit)
 
 private fun Graaf.plek(k: Knoop, o: Ontwerp): String {
     val blok = k.naam.firstOrNull()?.takeIf { it.isLetter() }?.uppercaseChar()
@@ -179,6 +180,9 @@ private fun Pagina(
                 modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Vlak).clickable(role = Role.Button) { kop.onTaal() }
                     .heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 16.dp),
             )
+            Spacer(Modifier.width(8.dp))
+            // Instellingen: taal, student/docent, rolstoel, licht/donker, recente bestemmingen.
+            RondeKnop(Icons.Default.Settings, kop.instellingen) { kop.onTaal() }
         }
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(48.dp)) {
@@ -405,6 +409,24 @@ private fun VoorkeurenScherm(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
             for (w in Weergave.entries) Chip(t.weergaveNaam(w), w == weergave) { kiesWeergave(w) }
         }
+        if (!eerste) {
+            Tussen(24.dp)
+            Etiket(t.gegevensKop.uppercase(), Grijs)
+            Tussen(10.dp)
+            val heeftRecent = model.recent.isNotEmpty()
+            Row(
+                Modifier.fillMaxWidth().clip(Rond).background(Vlak)
+                    .clickable(enabled = heeftRecent, role = Role.Button) { model.wisRecent() }.padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Iconen.Klok, null, tint = if (heeftRecent) Donker else Grijs, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    if (heeftRecent) t.recentWissen else t.recentLeeg,
+                    color = if (heeftRecent) Inkt else Grijs, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
         Tussen(16.dp)
     }
 }
@@ -444,6 +466,8 @@ private fun ScanScherm(model: NavModel, t: Teksten, o: Ontwerp, taal: Taal, onHa
                     taal.vlag, fontSize = 22.sp,
                     modifier = Modifier.clip(CircleShape).background(Zacht).clickable { model.toonTaalKeuze() }.padding(8.dp),
                 )
+                Spacer(Modifier.width(8.dp))
+                RondeKnop(Icons.Default.Settings, t.voorkeurenTitel) { model.toonTaalKeuze() }
             }
             Tussen(8.dp)
             Titel(t.scanTitel, 26)

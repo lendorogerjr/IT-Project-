@@ -74,6 +74,9 @@ interface Teksten {
     val welkomTitel: String
     val welkomUitleg: String
     val voorkeurenTitel: String
+    val gegevensKop: String
+    val recentWissen: String
+    val recentLeeg: String
     val taalKop: String
     val wieBenJe: String
     val student: String
@@ -166,7 +169,10 @@ object NL : Teksten {
     override val wijzigen = "Wijzigen"
     override val welkomTitel = "Welkom bij BinnenNav"
     override val welkomUitleg = "Stel de app in zoals het voor jou past. Je kan dit later altijd wijzigen."
-    override val voorkeurenTitel = "Voorkeuren"
+    override val voorkeurenTitel = "Instellingen"
+    override val gegevensKop = "Gegevens op dit toestel"
+    override val recentWissen = "Recente bestemmingen wissen"
+    override val recentLeeg = "Geen recente bestemmingen"
     override val taalKop = "Taal"
     override val wieBenJe = "Wie ben je?"
     override val student = "Student"
@@ -263,7 +269,10 @@ object FR : Teksten {
     override val wijzigen = "Modifier"
     override val welkomTitel = "Bienvenue sur BinnenNav"
     override val welkomUitleg = "Règle l'app comme tu préfères. Tu pourras toujours changer plus tard."
-    override val voorkeurenTitel = "Préférences"
+    override val voorkeurenTitel = "Paramètres"
+    override val gegevensKop = "Données sur cet appareil"
+    override val recentWissen = "Effacer les destinations récentes"
+    override val recentLeeg = "Aucune destination récente"
     override val taalKop = "Langue"
     override val wieBenJe = "Qui es-tu ?"
     override val student = "Étudiant"
@@ -361,6 +370,9 @@ object EN : Teksten {
     override val welkomTitel = "Welcome to BinnenNav"
     override val welkomUitleg = "Set up the app the way that suits you. You can always change this later."
     override val voorkeurenTitel = "Settings"
+    override val gegevensKop = "Data on this device"
+    override val recentWissen = "Clear recent destinations"
+    override val recentLeeg = "No recent destinations"
     override val taalKop = "Language"
     override val wieBenJe = "Who are you?"
     override val student = "Student"

@@ -114,6 +114,12 @@ class NavModel(
         bewaar(RECENT_SLEUTEL, recent.joinToString(",") { it.id })
     }
 
+    /** Recente bestemmingen vergeten (via Instellingen). */
+    fun wisRecent() {
+        recent = emptyList()
+        bewaar(RECENT_SLEUTEL, "")
+    }
+
     /** Voortgang van 0 (vertrek) tot 1 (aangekomen). */
     val voortgang: Float
         get() = if (routeTotaal <= 0) 0f else (1f - resterend.toFloat() / routeTotaal).coerceIn(0f, 1f)

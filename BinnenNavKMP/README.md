@@ -33,7 +33,8 @@ die daaruit gemaakt is. Hoe je die opnieuw maakt: zie `KAART_OVERDRACHT.md`.
 ## Eerste start: voorkeuren
 
 Bij de eerste start kies je taal, student of docent, rolstoel (aan/uit) en weergave (automatisch, licht, donker).
-Later wijzig je dat via de knop bovenaan (NL · FR · EN) of via "Jouw profiel" in het route-overzicht.
+Later wijzig je dat via het tandwiel (Instellingen) bovenaan, de knop NL · FR · EN of "Jouw profiel" in het route-overzicht.
+In Instellingen kan je ook de recente bestemmingen wissen.
 
 ## Profielen en toegang
 
