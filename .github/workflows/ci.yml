@@ -44,7 +44,8 @@ jobs:
 
   ios:
     name: iPhone (simulator, zonder ondertekening)
-    runs-on: macos-15
+    # Compose Multiplatform gebruikt iOS 26-API's: Xcode 26 nodig (Xcode 16 geeft een linkfout).
+    runs-on: macos-26
     defaults:
       run:
         working-directory: BinnenNavKMP
@@ -55,6 +56,9 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
       - name: Xcode-project maken
         run: |
           brew install xcodegen
