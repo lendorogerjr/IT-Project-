@@ -334,6 +334,7 @@ class NavModel(
         val volgende = volgendeVerdieping
         if (tussen != null && volgende != null) {
             ar?.wis()
+            trapStartY = camera?.y
             scherm = Scherm.VerdiepingWissel(tussen, volgende)
         } else {
             ar?.wis()
@@ -369,7 +370,8 @@ class NavModel(
     override fun opFrame(camera: Punt3, vooruitX: Float, vooruitZ: Float, vloerY: Float, trackingGoed: Boolean) {
         this.camera = camera
         this.vooruit = vooruitX to vooruitZ
-        if (!vloerY.isNaN()) {
+        // Enkel een vloer die bij deze hoogte past (na een trap ziet de AR soms nog de vloer van de vorige verdieping).
+        if (!vloerY.isNaN() && camera.y - vloerY < MAX_TOESTEL_HOOGTE) {
             this.vloerY = vloerY
             corrigeerVloer(vloerY)
         }
@@ -389,8 +391,15 @@ class NavModel(
             voorbeeld?.let { werkKaartBij(it, camera, vooruitX, vooruitZ) }
             return
         }
+        (scherm as? Scherm.VerdiepingWissel)?.let { w ->
+            if (trackingGoed) volgTrap(w, camera)
+            return
+        }
         if (scherm != Scherm.Navigeren) return
-        uitlijning?.let { werkKaartBij(it, camera, vooruitX, vooruitZ) }
+        uitlijning?.let { u ->
+            werkKaartBij(u, camera, vooruitX, vooruitZ, opGang = true)
+            stuurRichtingBij(u, camera)
+        }
         val v = volger ?: return
         val stand = v.werkBij(camera)
         for (i in zichtbaar.indices) {
@@ -456,8 +465,9 @@ class NavModel(
     // MARK: intern
 
     /** Positie op de kaart bijwerken, maar enkel bij een merkbare verandering (anders hertekent Compose elk beeld). */
-    private fun werkKaartBij(u: PlanUitlijning, camera: Punt3, vooruitX: Float, vooruitZ: Float) {
-        val p = u.planPunt(camera)
+    private fun werkKaartBij(u: PlanUitlijning, camera: Punt3, vooruitX: Float, vooruitZ: Float, opGang: Boolean = false) {
+        // Onderweg: de stip op de route leggen als je er dichtbij bent (je loopt in de gang, niet door muren).
+        val p = u.planPunt(camera).let { if (opGang) GangMatcher.vastzetten(it, routeStuk()) else it }
         val oud = kaartPositie
         if (oud == null || (p - oud).lengte > 0.15f) kaartPositie = p
         val r = u.planRichting(vooruitX, vooruitZ)
@@ -467,10 +477,62 @@ class NavModel(
         if (oudR == null || rn.dot(oudR) < 0.996f) kaartRichting = rn // ±5°
     }
 
+    /** Punten van de route op de huidige verdieping (plan). */
+    private fun routeStuk(): List<Vec2> {
+        val v = startKnoop?.verdieping ?: return emptyList()
+        return route.filter { it.verdieping == v }.map { it.positie }
+    }
+
+    /** Gelopen spoor op het plan (zonder vastzetten), voor de richtingcorrectie. */
+    private val spoor = mutableListOf<Vec2>()
+
+    /**
+     * Drift van de AR-richting bijsturen: loop je een stuk recht door een gang en wijkt je gelopen richting
+     * een paar graden af van die gang, dan draaien we de uitlijning zodat ze weer samenvallen.
+     */
+    private fun stuurRichtingBij(u: PlanUitlijning, camera: Punt3) {
+        val p = u.planPunt(camera)
+        if (spoor.isEmpty() || (p - spoor.last()).lengte >= 0.5f) spoor.add(p)
+        if (spoor.size > 30) spoor.removeAt(0)
+        val correctie = GangMatcher.richtingsfout(spoor, routeStuk()) ?: return
+        uitlijning = u.bijgestuurd(correctie.first, correctie.second, camera)
+        spoor.clear()
+        doel?.let { tekenRoute(it, kaartBehouden = true) }
+    }
+
+    /** Hoogte van de camera toen je aan de trap/lift begon. */
+    private var trapStartY: Float? = null
+
+    /**
+     * Trap of lift: de AR meet hoeveel je stijgt of daalt. Na genoeg hoogteverschil voor de doelverdieping
+     * ga je vanzelf verder op het nieuwe plan (de plannen liggen exact op elkaar), zonder opnieuw te scannen.
+     */
+    private fun volgTrap(w: Scherm.VerdiepingWissel, camera: Punt3) {
+        val u = uitlijning ?: return
+        val start = trapStartY ?: camera.y.also { trapStartY = it }
+        val verdiepingen = w.naarVerdieping - w.via.verdieping
+        if (verdiepingen == 0) return
+        val gestegen = camera.y - start
+        if (gestegen * (if (verdiepingen > 0) 1 else -1) < kotlin.math.abs(verdiepingen) * HOOGTE_PER_VERDIEPING) return
+        val d = doel ?: return
+        startKnoop = landing ?: return
+        trapStartY = null
+        // Vloer van de nieuwe verdieping: geschat op toestelhoogte, de AR verbetert hem zodra ze de vloer ziet.
+        uitlijning = u.metVloer(camera.y - TOESTEL_HOOGTE)
+        if (tekenRoute(d)) {
+            // Een QR-code op de nieuwe verdieping maakt het weer nauwkeurig: meteen voorstellen.
+            sindsQr = HERIJK_NA + 1f
+            herijkAdvies = true
+            scherm = Scherm.Navigeren
+        }
+    }
+
     private fun lijnUit(knoop: Knoop, meting: StartpuntMeting) {
         if (knoop.qrNormaal == null) return
         uitlijning = PlanUitlijning(gecorrigeerd(knoop), meting, vloerVoor(meting))
         anker = knoop to meting
+        spoor.clear()
+        trapStartY = null
         sindsQr = 0f
         herijkAdvies = false
     }
@@ -482,9 +544,8 @@ class NavModel(
      */
     private fun corrigeerVloer(vloer: Float) {
         val u = uitlijning ?: return
-        val (knoop, meting) = anker ?: return
         if (kotlin.math.abs(vloer - u.vloerHoogte) < VLOER_MARGE) return
-        uitlijning = PlanUitlijning(gecorrigeerd(knoop), meting, vloer)
+        uitlijning = u.metVloer(vloer)
         val d = doel
         if (scherm == Scherm.Navigeren && d != null) tekenRoute(d)
     }
@@ -506,7 +567,7 @@ class NavModel(
     /** De QR-code hangt op ±1,40 m; zolang de vloer niet gevonden is, schatten we hem zo. */
     private fun vloerVoor(m: StartpuntMeting) = if (vloerY.isNaN()) m.positie.y - 1.4f else vloerY
 
-    private fun tekenRoute(doel: Knoop): Boolean {
+    private fun tekenRoute(doel: Knoop, kaartBehouden: Boolean = false): Boolean {
         val start = startKnoop ?: return false
         val route = graaf.kortsteRoute(start.id, doel.id, gebruiker = gebruiker)
         if (route == null) {
@@ -514,8 +575,11 @@ class NavModel(
             return false
         }
         this.route = route
-        kaartPositie = start.positie
-        kaartRichting = null
+        if (!kaartBehouden) {
+            kaartPositie = start.positie
+            kaartRichting = null
+            spoor.clear()
+        }
         // Enkel het stuk op de huidige verdieping: de uitlijning geldt maar voor dit plan.
         val stuk = route.takeWhile { it.verdieping == start.verdieping }
         if (stuk.size < route.size) {
@@ -584,6 +648,12 @@ class NavModel(
         const val HERIJK_NA = 30f
         /** Bordjes bij de bochten: zoveel meter boven de vloer (iets onder ooghoogte). */
         const val BORD_HOOGTE = 1.5f
+        /** Zoveel stijgen/dalen per verdieping telt als "aangekomen" (een verdieping is ±3,5 m; tussenbordes ±1,7 m). */
+        const val HOOGTE_PER_VERDIEPING = 2.4f
+        /** Gewone hoogte van het toestel boven de vloer tijdens het wandelen. */
+        const val TOESTEL_HOOGTE = 1.4f
+        /** Een "vloer" meer dan zoveel onder de camera hoort bij een andere verdieping. */
+        const val MAX_TOESTEL_HOOGTE = 2.2f
         /** Kleinere verschillen in vloerhoogte (meter) zijn meetruis, geen nieuwe vloer. */
         const val VLOER_MARGE = 0.08f
         /** Plat vanaf ±63° naar beneden, weer rechtop onder ±50°. */

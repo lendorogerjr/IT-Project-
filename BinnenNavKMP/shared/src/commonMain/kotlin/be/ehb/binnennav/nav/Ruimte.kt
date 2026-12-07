@@ -35,14 +35,31 @@ data class StartpuntMeting(val knoopId: String, val positie: Punt3, val normaal:
  * Na een QR-scan kennen we in beide stelsels dezelfde twee dingen: de plaats van de code en
  * de richting van de muur. Eén draaiing rond de verticale as + één verschuiving volstaat.
  */
-class PlanUitlijning(knoop: Knoop, meting: StartpuntMeting, val vloerHoogte: Float) {
-    private val hoek: Float
-    private val planAnker: Vec2 = knoop.positie
-    private val wereldAnker = Punt3(meting.positie.x, vloerHoogte, meting.positie.z)
+class PlanUitlijning private constructor(
+    /** Draaiing plan → wereld rond de verticale as (radialen). */
+    val hoek: Float,
+    private val planAnker: Vec2,
+    private val wereldAnker: Punt3,
+    val vloerHoogte: Float,
+) {
+    constructor(knoop: Knoop, meting: StartpuntMeting, vloerHoogte: Float) : this(
+        hoekVan(meting.normaal.x, meting.normaal.z) -
+            requireNotNull(knoop.qrNormaal) { "Knoop ${knoop.id} heeft geen QR-richting." }.let { hoekVan(it.x, it.z) },
+        knoop.positie,
+        Punt3(meting.positie.x, vloerHoogte, meting.positie.z),
+        vloerHoogte,
+    )
 
-    init {
-        val planNormaal = requireNotNull(knoop.qrNormaal) { "Knoop ${knoop.id} heeft geen QR-richting." }
-        hoek = hoekVan(meting.normaal.x, meting.normaal.z) - hoekVan(planNormaal.x, planNormaal.z)
+    /** Zelfde uitlijning op een andere vloerhoogte (echte vloer gevonden, of na een trap: de plannen liggen op elkaar). */
+    fun metVloer(vloer: Float) = PlanUitlijning(hoek, planAnker, Punt3(wereldAnker.x, vloer, wereldAnker.z), vloer)
+
+    /**
+     * Richting bijsturen (drift van de AR-kompas): na de correctie wordt de gelopen richting [gelopen]
+     * op het plan gelijk aan [gang]. Draait rond [spil] (de camera), zodat je plaats op het plan niet verspringt.
+     */
+    fun bijgestuurd(gelopen: Vec2, gang: Vec2, spil: Punt3): PlanUitlijning {
+        val nieuweHoek = hoek + hoekVan(gelopen.x, gelopen.z) - hoekVan(gang.x, gang.z)
+        return PlanUitlijning(nieuweHoek, planPunt(spil), Punt3(spil.x, vloerHoogte, spil.z), vloerHoogte)
     }
 
     /** Plan → wereld, op [hoogte] boven de vloer. */

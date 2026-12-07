@@ -306,3 +306,83 @@ class RichtingCorrectieTest {
         assertEquals(be.ehb.binnennav.nav.ScanStatus.Plat("A"), m.scanStatus)
     }
 }
+
+/** Map matching: stip op de gang, drift van de richting bijsturen, verdieping wisselen zonder nieuwe scan. */
+class LokalisatieTest {
+    private fun bijna(a: Float, b: Float, marge: Float = 0.02f) = assertTrue(abs(a - b) < marge, "$a ≠ $b")
+    private fun rond(graden: Float, l: Float = 1f): Vec2 {
+        val r = graden * kotlin.math.PI.toFloat() / 180f
+        return Vec2(kotlin.math.cos(r) * l, kotlin.math.sin(r) * l)
+    }
+
+    @Test
+    fun stipGaatOpDeGang() {
+        val gang = listOf(Vec2(0f, 0f), Vec2(20f, 0f))
+        assertEquals(Vec2(5f, 0f), be.ehb.binnennav.nav.GangMatcher.vastzetten(Vec2(5f, 1.5f), gang))
+        assertEquals(Vec2(5f, 4f), be.ehb.binnennav.nav.GangMatcher.vastzetten(Vec2(5f, 4f), gang))
+    }
+
+    @Test
+    fun kleineRichtingsfoutWordtGevonden() {
+        // Gang langs x in stukjes van 2 m (zoals in de graaf); je loopt 8 m onder 5° ernaast.
+        val gang = (0..10).map { Vec2(it * 2f, 0f) }
+        val schuin = (0..16).map { rond(5f, it * 0.5f) + Vec2(2f, 0f) }
+        val fout = assertNotNull(be.ehb.binnennav.nav.GangMatcher.richtingsfout(schuin, gang))
+        bijna(fout.second.x, 1f); bijna(fout.second.z, 0f)
+        // 25° is geen drift maar een andere weg; 3 m is te kort.
+        assertEquals(null, be.ehb.binnennav.nav.GangMatcher.richtingsfout((0..16).map { rond(25f, it * 0.5f) + Vec2(2f, 0f) }, gang))
+        assertEquals(null, be.ehb.binnennav.nav.GangMatcher.richtingsfout(schuin.take(6), gang))
+    }
+
+    @Test
+    fun bijsturenMaaktGelopenRichtingGelijkAanGang() {
+        val knoop = Knoop("A", "A", KnoopSoort.lokaal, 3f, 4f, 0, Vec2(0f, 1f))
+        val u = PlanUitlijning(knoop, StartpuntMeting("A", Punt3(1f, 1.4f, 2f), Punt3(1f, 0f, 0f)), 0f)
+        val wereld = Punt3(0.3f, 0f, 1f)   // een gelopen richting in de AR-wereld
+        val gelopen = u.planRichting(wereld.x, wereld.z).genormaliseerd()
+        val gang = Vec2(1f, 0f)
+        val camera = Punt3(2f, 1.3f, 5f)
+        val v = u.bijgestuurd(gelopen, gang, camera)
+        val nu = v.planRichting(wereld.x, wereld.z).genormaliseerd()
+        bijna(nu.x, gang.x); bijna(nu.z, gang.z)
+        // Je plaats op het plan verspringt niet.
+        val voor = u.planPunt(camera); val na = v.planPunt(camera)
+        bijna(voor.x, na.x); bijna(voor.z, na.z)
+    }
+
+    @Test
+    fun naDeTrapVerderZonderNieuweScan() {
+        val g = Graaf(
+            listOf(
+                Knoop("A", "A", KnoopSoort.lokaal, 0f, 0f, 0, Vec2(0f, 1f)),
+                Knoop("T0", "Trap", KnoopSoort.trap, 6f, 0f, 0),
+                Knoop("T1", "Trap", KnoopSoort.trap, 6f, 0f, 1),
+                Knoop("B", "B", KnoopSoort.lokaal, 12f, 0f, 1),
+            ),
+            listOf(Verbinding("A", "T0"), Verbinding("T0", "T1"), Verbinding("T1", "B")),
+        )
+        val ar = object : be.ehb.binnennav.nav.ArBediening {
+            override fun zetLuisteraar(luisteraar: be.ehb.binnennav.nav.ArLuisteraar?) {}
+            override fun toonRoute(chevrons: List<be.ehb.binnennav.nav.Chevron>, doel: Punt3, doelNaam: String) {}
+            override fun zetZichtbaar(index: Int, zichtbaar: Boolean) {}
+            override fun wis() {}
+        }
+        val m = be.ehb.binnennav.nav.NavModel(g, ar)
+        repeat(4) { m.opQr("A", Punt3(0f, 1.4f, 0f), Punt3(0f, 0f, 1f)) }
+        m.bevestig()
+        m.kiesBestemming(g.knopen.getValue("B"))
+        m.startNavigatie()
+        assertEquals(be.ehb.binnennav.nav.Scherm.Navigeren, m.scherm)
+        // Tot bij de trap wandelen.
+        m.opFrame(Punt3(5.5f, 1.4f, 0f), 1f, 0f, Float.NaN, true)
+        assertTrue(m.scherm is be.ehb.binnennav.nav.Scherm.VerdiepingWissel)
+        // Halverwege de trap: nog niet.
+        m.opFrame(Punt3(6f, 3.0f, 0f), 1f, 0f, Float.NaN, true)
+        assertTrue(m.scherm is be.ehb.binnennav.nav.Scherm.VerdiepingWissel)
+        // Boven (3,6 m hoger): vanzelf verder op de 1ste verdieping.
+        m.opFrame(Punt3(6f, 5.0f, 0f), 1f, 0f, Float.NaN, true)
+        assertEquals(be.ehb.binnennav.nav.Scherm.Navigeren, m.scherm)
+        assertEquals("T1", m.startKnoop?.id)
+        assertTrue(m.herijkAdvies)
+    }
+}

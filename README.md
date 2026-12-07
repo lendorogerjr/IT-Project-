@@ -101,9 +101,17 @@ Problemen of ideeën? Maak een issue aan op GitHub met een schermafbeelding en w
 
 ## Hoe de AR werkt
 
-1. De QR-code `BINNENNAV:<knoop-id>` naast een deur geeft de positie en de richting van de muur: zo wordt het plan uitgelijnd op de AR-wereld.
-2. A* zoekt de kortste route in de graaf; om de 0,7 m komt een pijl op de vloer (zichtbaar tot 8 m ver).
-3. Elke volgende QR-code onderweg stelt de uitlijning bij; na een trap of lift scan je opnieuw.
+Binnen werkt gps niet (geen signaal door het dak, en hooguit op 5–10 m nauwkeurig). De app combineert daarom:
+
+1. **QR-code** `BINNENNAV:<knoop-id>` rechtop naast een deur: positie en richting van de muur leggen het plan op de AR-wereld.
+   Op het bevestigscherm toont de kaart je kijkrichting; klopt die niet, dan draai je de kaart per code een kwartslag (onthouden).
+2. **AR-tracking** (camera + versnellingsmeter + gyroscoop, ARKit/ARCore) volgt elke stap op enkele centimeters.
+3. **Map matching**: je loopt altijd in een gang, dus je stip wordt op de route gelegd (binnen 2,5 m), en loop je recht door een gang
+   terwijl de AR een paar graden afwijkt, dan wordt de richting bijgestuurd.
+4. **Hoogte**: de AR meet hoeveel je stijgt of daalt; na ±2,4 m per verdieping gaat de app op de trap vanzelf verder op het nieuwe plan.
+5. Elke volgende QR-code zet alles weer exact; na 30 m zonder code stelt de app voor er een te scannen.
+
+A* zoekt de kortste route in de graaf; om de 0,7 m komt een pijl op de vloer (zichtbaar tot 8 m ver).
 
 ## Branches
 
