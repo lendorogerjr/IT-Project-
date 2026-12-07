@@ -65,6 +65,8 @@ interface Teksten {
     val alle: String
     val wissen: String
     val profielTitel: String
+    /** Kop boven de tabjes per verdieping in het route-overzicht. */
+    val routePerVerdieping: String
     fun profielNaam(g: Gebruiker): String
     fun profielUitleg(g: Gebruiker, routeHeeftTrap: Boolean): String
     val wijzigen: String
@@ -153,6 +155,7 @@ object NL : Teksten {
     override val alle = "Alle"
     override val wissen = "Wissen"
     override val profielTitel = "Jouw profiel"
+    override val routePerVerdieping = "Route per verdieping · tik om de kaart te zien"
     override fun profielNaam(g: Gebruiker) = (if (g.docent) "Docent" else "Student") + (if (g.rolstoel) " · rolstoel" else "")
     override fun profielUitleg(g: Gebruiker, routeHeeftTrap: Boolean) = when {
         g.rolstoel -> "Zonder trappen: je neemt de lift."
@@ -249,6 +252,7 @@ object FR : Teksten {
     override val alle = "Tous"
     override val wissen = "Effacer"
     override val profielTitel = "Ton profil"
+    override val routePerVerdieping = "Trajet par étage · touche pour voir le plan"
     override fun profielNaam(g: Gebruiker) = (if (g.docent) "Enseignant" else "Étudiant") + (if (g.rolstoel) " · fauteuil roulant" else "")
     override fun profielUitleg(g: Gebruiker, routeHeeftTrap: Boolean) = when {
         g.rolstoel -> "Sans escaliers : tu prends l'ascenseur."
@@ -345,6 +349,7 @@ object EN : Teksten {
     override val alle = "All"
     override val wissen = "Clear"
     override val profielTitel = "Your profile"
+    override val routePerVerdieping = "Route per floor · tap to see the map"
     override fun profielNaam(g: Gebruiker) = (if (g.docent) "Teacher" else "Student") + (if (g.rolstoel) " · wheelchair" else "")
     override fun profielUitleg(g: Gebruiker, routeHeeftTrap: Boolean) = when {
         g.rolstoel -> "Step-free: you take the lift."

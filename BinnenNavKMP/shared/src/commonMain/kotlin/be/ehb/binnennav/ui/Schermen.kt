@@ -685,8 +685,9 @@ private fun OverzichtScherm(model: NavModel, s: Scherm.Overzicht, t: Teksten, o:
                 Text(t.profielNaam(model.gebruiker), color = Inkt, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text(t.wijzigen, color = Donker, fontWeight = FontWeight.SemiBold)
             }
-            Tussen(6.dp)
-            Uitleg(t.profielUitleg(model.gebruiker, ov?.gebruiktTrap == true))
+            Tussen(4.dp)
+            // Kort houden: het overzicht moet met de kaart erbij op één scherm passen.
+            Text(t.profielUitleg(model.gebruiker, ov?.gebruiktTrap == true), color = Grijs, fontSize = 14.sp, lineHeight = 19.sp)
         }
         if (ov != null) {
             // Kaart per verdieping; tabjes enkel als de route over meer verdiepingen loopt.
@@ -694,20 +695,30 @@ private fun OverzichtScherm(model: NavModel, s: Scherm.Overzicht, t: Teksten, o:
             var gekozenVerdieping by remember(ov) { mutableStateOf(delen.first().verdieping) }
             Tussen(14.dp)
             if (delen.size > 1) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                    for (d in delen) {
+                // Genummerde stappen met een trap/lift ertussen, zodat duidelijk is dat de meters per verdieping gelden.
+                Etiket(t.routePerVerdieping.uppercase(), Grijs)
+                Tussen(8.dp)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    delen.forEachIndexed { nr, d ->
+                        if (nr > 0) {
+                            Icon(
+                                if (ov.gebruiktLift) Iconen.Lift else Iconen.Trap, null, tint = Grijs,
+                                modifier = Modifier.padding(horizontal = 6.dp).size(20.dp),
+                            )
+                        }
                         val actief = d.verdieping == gekozenVerdieping
                         Text(
-                            "${model.graaf.naam(d.verdieping)} · ${d.meter.toInt()} m",
+                            "${nr + 1}. ${model.graaf.naam(d.verdieping)} · ${d.meter.toInt()} m",
                             color = if (actief) OpDonker else Donker, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                             modifier = Modifier.clip(CircleShape).background(if (actief) Donker else Zacht)
-                                .clickable { gekozenVerdieping = d.verdieping }.padding(horizontal = 14.dp, vertical = 8.dp),
+                                .selectable(selected = actief, role = Role.Tab) { gekozenVerdieping = d.verdieping }
+                                .heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 14.dp),
                         )
                     }
                 }
                 Tussen(8.dp)
             }
-            KaartVak(model, gekozenVerdieping, ov.route, 240.dp)
+            KaartVak(model, gekozenVerdieping, ov.route, 220.dp)
         }
     }
 }
