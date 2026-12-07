@@ -1,0 +1,88 @@
+# Controle bij elke push en pull request: tests, Android-app, iPhone-app en routecalculator.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests-en-android:
+    name: Tests + Android
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: BinnenNavKMP
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Gedeelde tests (graaf, A*, routevolger, profielen)
+        run: ./gradlew :shared:jvmTest --no-daemon
+      - name: Android-app bouwen
+        run: ./gradlew :androidApp:assembleDebug --no-daemon
+      - name: APK bewaren
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apk
+          path: BinnenNavKMP/androidApp/build*/outputs/apk/debug/*.apk
+          if-no-files-found: warn
+      - name: Testrapport bij een fout
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testrapport
+          path: BinnenNavKMP/**/build*/reports/tests/
+
+  ios:
+    name: iPhone (simulator, zonder ondertekening)
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: BinnenNavKMP
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Xcode-project maken
+        run: |
+          brew install xcodegen
+          cd iosApp && xcodegen generate
+      - name: App bouwen voor de simulator
+        run: |
+          cd iosApp
+          xcodebuild -project iosApp.xcodeproj -scheme iosApp -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | tail -50
+          exit ${PIPESTATUS[0]}
+
+  routecalculator:
+    name: Routecalculator (tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: routecalculator
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Kotlin-compiler installeren
+        run: |
+          curl -sSL -o /tmp/kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v2.2.0/kotlin-compiler-2.2.0.zip
+          unzip -q /tmp/kotlin.zip -d /tmp
+          echo "/tmp/kotlinc/bin" >> "$GITHUB_PATH"
+      - name: Tests draaien
+        run: xvfb-run -a bash run.sh test

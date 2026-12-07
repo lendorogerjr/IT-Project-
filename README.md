@@ -30,6 +30,8 @@ cd iosApp && xcodegen generate && open iosApp.xcodeproj   # iPhone: eigen Team k
 
 AR werkt enkel op een echt toestel, niet in de simulator.
 
+**Automatische controle (GitHub Actions)**: bij elke push naar `main` en bij elke pull request draaien de gedeelde tests, wordt de Android-app gebouwd (de APK staat bij de run), wordt de iPhone-app gebouwd voor de simulator en draaien de tests van de routecalculator. Zie het tabblad *Actions* en `.github/workflows/ci.yml`.
+
 ## Wat de app kan
 
 - **Eerste start**: taal (NL/FR/EN), student of docent, rolstoel aan/uit, licht of donker. Later aan te passen via het tandwiel (Instellingen).
