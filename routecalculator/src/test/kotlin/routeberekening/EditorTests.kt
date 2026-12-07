@@ -18,6 +18,7 @@ import routeberekening.editor.node
 import routeberekening.model.Profiel
 import routeberekening.zoeken.Routezoeker
 import routeberekening.editor.routeTekst
+import routeberekening.editor.Export
 
 // Testen voor de editor, per stap.
 
@@ -84,4 +85,17 @@ fun routeTests() {
     val r = Routezoeker(v.naarCampus().netwerk()).zoek("kaai/0_lokA", "kaai/2_lokG", Profiel.LEERLING)!!
     val tekst = routeTekst(v, r, "leerling")
     controleer("Routetekst", "3. Neem Trap A naar verdieping 2" in tekst && "ca. 90 m" in tekst, "\n$tekst")
+}
+
+fun exportTests() {
+    println("--- Stap 8: uitvoer")
+    val v = Voorbeeld.project()
+    val r = Routezoeker(v.naarCampus().netwerk()).zoek("kaai/0_lokA", "kaai/2_lokG", Profiel.LEERLING)!!
+    val map = kotlin.io.path.createTempDirectory("route").toFile()
+    val bestanden = Export.schrijf(v, r, r.nodes.map { v.node(it.sleutel)!! }, "leerling", map)
+    controleer("Export: png per verdieping, txt en json",
+        bestanden.map { it.name } == listOf("route_kaai_v0.png", "route_kaai_v2.png", "route.txt", "route.json"),
+        "(${bestanden.map { it.name }})")
+    controleer("Export: json leesbaar", (Json.lees(File(map, "route.json").readText()) as Map<*, *>)["totaleKost"] == 59.0)
+    map.deleteRecursively()
 }

@@ -26,6 +26,7 @@ fun main() {
     nodeTests()
     koppelingTests()
     routeTests()
+    exportTests()
     println("\nResultaat: $geslaagd geslaagd, $mislukt mislukt")
     if (mislukt > 0) exitProcess(1)
 }

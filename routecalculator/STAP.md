@@ -1,21 +1,23 @@
-# Stap 7: Tweede invoer: vertrek, bestemming en profiel
+# Stap 8: Uitvoer
 
-De tweede invoer van de calculator krijgt een eigen tabblad.
+De uitvoer: de route als bestanden.
 
-- `RoutePaneel.kt` (nieuw): tabblad Route met vertrek, bestemming en profiel, *Geselecteerde node* (bv. de deur met
-  de QR-code), *Omdraaien*, *Bereken route*, en de aanwijzingen als tekst (`routeTekst()`, `routeAfstand()`).
-- `Hoofdvenster.kt`: het tijdelijke menu *Route testen…* is weg; een wijziging aan de kaart maakt de route ongeldig.
+- `Export.kt` (nieuw): per verdieping waar de route loopt een png met de plattegrond, de route, pijlen,
+  genummerde stappen en "naar Trap A, verdieping 2"; `route.txt` met dezelfde nummers;
+  `route.json` met alle nodes in volgorde (voor de pijlen in de latere app).
+- `RoutePaneel.kt`: knop *Exporteer route…*.
+- `Hoofdvenster.kt`: map kiezen en de bestanden schrijven.
 
-**Testen:** Voorbeeld openen, tabblad Route, kies Lokaal A, Lokaal G, leerling en daarna rolstoel.
-`bash run.sh test` (29 geslaagd).
+**Testen:** route berekenen, *Exporteer route…*, map kiezen. `bash run.sh test` (31 geslaagd).
 
-## Bestanden ten opzichte van stap 6
+## Bestanden ten opzichte van stap 7
 
 Nieuw:
-- `src/main/kotlin/routeberekening/editor/RoutePaneel.kt`
+- `src/main/kotlin/routeberekening/editor/Export.kt`
 
 Gewijzigd:
 - `README.md`
 - `src/main/kotlin/routeberekening/editor/Hoofdvenster.kt`
+- `src/main/kotlin/routeberekening/editor/RoutePaneel.kt`
 - `src/test/kotlin/routeberekening/EditorTests.kt`
 - `src/test/kotlin/routeberekening/Tests.kt`

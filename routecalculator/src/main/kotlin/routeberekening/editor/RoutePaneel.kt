@@ -25,6 +25,7 @@ class RoutePaneel(private val app: Hoofdvenster) : JPanel(BorderLayout()) {
     private val doel = JComboBox<Keuze>()
     private val profiel = JComboBox<String>()
     private val uitvoer = JTextArea()
+    private val exporteer = JButton("Exporteer route…")
 
     init {
         border = EmptyBorder(8, 8, 8, 8)
@@ -33,6 +34,7 @@ class RoutePaneel(private val app: Hoofdvenster) : JPanel(BorderLayout()) {
         uitvoer.wrapStyleWord = true
         uitvoer.font = Font(Font.SANS_SERIF, Font.PLAIN, 13)
         uitvoer.border = EmptyBorder(6, 6, 6, 6)
+        exporteer.isEnabled = false
         val startSel = JButton("Geselecteerde node").apply {
             toolTipText = "Gebruik de geselecteerde node (bv. de deur met de QR-code) als vertrek"
             addActionListener { kiesSelectie(start) }
@@ -42,8 +44,10 @@ class RoutePaneel(private val app: Hoofdvenster) : JPanel(BorderLayout()) {
             addActionListener { val a = start.selectedItem; start.selectedItem = doel.selectedItem; doel.selectedItem = a }
         }
         val bereken = JButton("Bereken route").apply { addActionListener { bereken() } }
+        exporteer.addActionListener { app.exporteer() }
         val knoppen = JPanel(FlowLayout(FlowLayout.LEFT, 4, 6)).apply {
             add(bereken)
+            add(exporteer)
             add(omdraaien)
         }
         val boven = JPanel(BorderLayout())
@@ -93,9 +97,11 @@ class RoutePaneel(private val app: Hoofdvenster) : JPanel(BorderLayout()) {
         }
         uitvoer.text = app.berekenRoute(a.node, b.node, p)
         uitvoer.caretPosition = 0
+        exporteer.isEnabled = app.laatsteRoute != null
     }
 
     fun routeVervallen() {
+        exporteer.isEnabled = false
         if (uitvoer.text.isNotEmpty()) uitvoer.text = "De kaart is gewijzigd. Bereken de route opnieuw."
     }
 }

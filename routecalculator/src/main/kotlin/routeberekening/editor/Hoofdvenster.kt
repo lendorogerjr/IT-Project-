@@ -6,6 +6,7 @@ import routeberekening.zoeken.Route
 import routeberekening.zoeken.Routezoeker
 import java.awt.BorderLayout
 import java.awt.Component
+import java.awt.Desktop
 import java.awt.Dimension
 import java.awt.FlowLayout
 import java.awt.Toolkit
@@ -541,5 +542,29 @@ class Hoofdvenster : JFrame() {
         tekst.lineWrap = true
         tekst.wrapStyleWord = true
         JOptionPane.showMessageDialog(this, JScrollPane(tekst), "Controle: ${meldingen.size} punt(en)", JOptionPane.WARNING_MESSAGE)
+    }
+
+    // ---------- uitvoer ----------
+
+    fun exporteer() {
+        val r = laatsteRoute ?: return
+        val kiezer = JFileChooser(laatsteMap ?: project.bestand?.parentFile)
+        kiezer.dialogTitle = "Kies een map voor de route"
+        kiezer.fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
+        if (kiezer.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return
+        val map = kiezer.selectedFile
+        laatsteMap = map
+        val bestanden = try {
+            Export.schrijf(project, r, route, laatsteProfiel, map)
+        } catch (e: Exception) {
+            JOptionPane.showMessageDialog(this, "Exporteren mislukt: ${e.message}", "Fout", JOptionPane.ERROR_MESSAGE)
+            return
+        }
+        val keuze = JOptionPane.showOptionDialog(
+            this, "Route opgeslagen in ${map.path}:\n" + bestanden.joinToString("\n") { "  • ${it.name}" },
+            "Route geëxporteerd", JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null,
+            arrayOf("Map openen", "OK"), "OK"
+        )
+        if (keuze == 0 && Desktop.isDesktopSupported()) try { Desktop.getDesktop().open(map) } catch (_: Exception) {}
     }
 }

@@ -41,6 +41,8 @@ De eerste keer bouwen duurt een halve minuut. In VS Code kan het ook via Termina
    of losse delen van het netwerk.
 7. **Route**: kies vertrek, bestemming en profiel, klik *Bereken route*. *Geselecteerde node* neemt de node die je
    op de kaart aanklikte, bv. de deur waar de QR-code hangt.
+8. **Exporteer route…**: per verdieping een png met de route en genummerde stappen, `route.txt` met dezelfde
+   nummers, en `route.json` met alle nodes in volgorde (voor de pijlen in de latere app).
 
 Zoomen met het scrollwiel, schuiven met de rechtermuisknop, *Passend* toont het hele plan.
 **Bestand > Voorbeeld openen** laadt het testnetwerk (3 verdiepingen, 2 trappen, 1 lift).
