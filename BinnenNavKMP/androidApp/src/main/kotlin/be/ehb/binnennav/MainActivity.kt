@@ -26,6 +26,8 @@ class MainActivity : ComponentActivity() {
             camera = { modifier -> if (ar != null) AndroidView(factory = { ar.view }, modifier = modifier) },
             leesTaal = { voorkeuren.getString("taal", null) },
             bewaarTaal = { voorkeuren.edit { putString("taal", it) } },
+            lees = { voorkeuren.getString(it, null) },
+            bewaar = { sleutel, waarde -> voorkeuren.edit { putString(sleutel, waarde) } },
         )
         setContent { App(platform) }
     }

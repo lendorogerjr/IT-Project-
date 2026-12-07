@@ -21,6 +21,8 @@ fun MainViewController(ar: IosAr?): UIViewController = ComposeUIViewController {
             },
             leesTaal = { NSUserDefaults.standardUserDefaults.stringForKey(TAAL_SLEUTEL) },
             bewaarTaal = { NSUserDefaults.standardUserDefaults.setObject(it, TAAL_SLEUTEL) },
+            lees = { NSUserDefaults.standardUserDefaults.stringForKey(it) },
+            bewaar = { sleutel, waarde -> NSUserDefaults.standardUserDefaults.setObject(waarde, sleutel) },
         )
     )
 }

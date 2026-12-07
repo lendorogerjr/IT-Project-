@@ -98,6 +98,25 @@ class LogicaTest {
         // Chevron wijst langs zijn −z: de eerste moet naar −z kijken, dus hoek 0.
         bijna(v.chevrons.first().hoek, 0f)
     }
+
+    @Test
+    fun instructieKondigtKorteTweedeBochtAan() {
+        // Rechtsaf na 10 m, 4 m later linksaf: die tweede bocht staat al als "daarna" in de eerste instructie.
+        val v = RouteVolger(listOf(Punt3(0f, 0f, 0f), Punt3(0f, 0f, -10f), Punt3(4f, 0f, -10f), Punt3(4f, 0f, -20f)))
+        val i = v.instructie(0f)
+        assertEquals(Afslag.rechts, i.afslag)
+        assertEquals(Afslag.links, i.daarna)
+        // Ver uit elkaar: geen "daarna".
+        val ver = RouteVolger(listOf(Punt3(0f, 0f, 0f), Punt3(0f, 0f, -10f), Punt3(30f, 0f, -10f), Punt3(30f, 0f, -20f)))
+        assertEquals(null, ver.instructie(0f).daarna)
+    }
+
+    @Test
+    fun afstandenWordenAfgerond() {
+        assertEquals(7, be.ehb.binnennav.ui.afgerond(7))
+        assertEquals(25, be.ehb.binnennav.ui.afgerond(23))
+        assertEquals(60, be.ehb.binnennav.ui.afgerond(56))
+    }
 }
 
 class QrTest {

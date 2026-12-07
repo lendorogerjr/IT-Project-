@@ -35,7 +35,12 @@ sealed interface ScanStatus {
  * Hart van de app: de toestand van alle schermen + de koppeling met AR.
  * Geen platformcode hier, zodat Android en iPhone zich precies hetzelfde gedragen.
  */
-class NavModel(val graaf: Graaf, private val ar: ArBediening?) : ArLuisteraar {
+class NavModel(
+    val graaf: Graaf,
+    private val ar: ArBediening?,
+    private val lees: (String) -> String? = { null },
+    private val bewaar: (String, String) -> Unit = { _, _ -> },
+) : ArLuisteraar {
     private var _scherm: Scherm by mutableStateOf(Scherm.Scannen)
     var scherm: Scherm
         get() = _scherm
@@ -65,6 +70,9 @@ class NavModel(val graaf: Graaf, private val ar: ArBediening?) : ArLuisteraar {
         private set
     var instructie: Instructie? by mutableStateOf(null)
         private set
+    /** Lengte van de hele tocht bij de start (meter), voor de voortgangsbalk. Herijken onderweg verandert hem niet. */
+    var routeTotaal: Int by mutableStateOf(0)
+        private set
     /** Volgende trap/lift als de route van verdieping wisselt. */
     var tussenDoel: Knoop? by mutableStateOf(null)
         private set
@@ -93,6 +101,21 @@ class NavModel(val graaf: Graaf, private val ar: ArBediening?) : ArLuisteraar {
         private set
 
     val heeftAr: Boolean get() = ar != null
+
+    /** Laatst gekozen bestemmingen (nieuwste eerst), bewaard op het toestel. */
+    var recent: List<Knoop> by mutableStateOf(
+        lees(RECENT_SLEUTEL).orEmpty().split(',').mapNotNull { graaf.knopen[it] }.take(MAX_RECENT)
+    )
+        private set
+
+    private fun onthoud(doel: Knoop) {
+        recent = (listOf(doel) + recent.filter { it.id != doel.id }).take(MAX_RECENT)
+        bewaar(RECENT_SLEUTEL, recent.joinToString(",") { it.id })
+    }
+
+    /** Voortgang van 0 (vertrek) tot 1 (aangekomen). */
+    val voortgang: Float
+        get() = if (routeTotaal <= 0) 0f else (1f - resterend.toFloat() / routeTotaal).coerceIn(0f, 1f)
 
     private val stabilisator = QrStabilisator()
     private var uitlijning: PlanUitlijning? = null
@@ -205,7 +228,11 @@ class NavModel(val graaf: Graaf, private val ar: ArBediening?) : ArLuisteraar {
         val delen = overzicht?.delen?.count { it.knopen.size > 1 || it === overzicht.delen.first() || it === overzicht.delen.last() } ?: 1
         stappen = (2 * delen - 1).coerceAtLeast(1)
         stap = 1
-        if (tekenRoute(d)) scherm = Scherm.Navigeren
+        onthoud(d)
+        if (tekenRoute(d)) {
+            routeTotaal = resterend
+            scherm = Scherm.Navigeren
+        }
     }
 
     /** Zonder AR (simulator): handmatig verder naar de volgende verdieping. */
@@ -425,6 +452,8 @@ class NavModel(val graaf: Graaf, private val ar: ArBediening?) : ArLuisteraar {
     }
 
     companion object {
+        private const val RECENT_SLEUTEL = "recent"
+        const val MAX_RECENT = 4
         const val AANKOMST_AFSTAND = 1.5f
         const val AFWIJKING_MAX = 3f
         /** Kleinere verschillen in vloerhoogte (meter) zijn meetruis, geen nieuwe vloer. */

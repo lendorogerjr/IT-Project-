@@ -24,7 +24,7 @@ interface Teksten {
     val scanTitel: String
     val scanUitleg: String
     val zoekQr: String
-    fun qrGevonden(naam: String, n: Int, van: Int): String
+    fun qrGevonden(naam: String): String
     fun qrTeVer(naam: String): String
     fun qrOnbekend(code: String): String
     val geenQr: String
@@ -50,7 +50,19 @@ interface Teksten {
     val geenRoute: String
     val start: String
     val terug: String
-    fun instructie(afslag: Afslag, meter: Int, doel: String): String
+    /** Wat te doen bij de volgende bocht (zonder afstand: die staat er groot boven). */
+    fun afslagTekst(afslag: Afslag, doel: String): String
+    /** Afstand tot de bocht, bv. "Over 20 m". */
+    fun overMeter(m: Int): String
+    /** Bocht vlak voor je (≤ 3 m). */
+    val nu: String
+    /** Tweede bocht die kort na de eerste volgt. */
+    fun daarna(afslag: Afslag): String
+    val kaart: String
+    val hulp: String
+    val recent: String
+    val alle: String
+    val wissen: String
     fun naarTrap(lift: Boolean, verdieping: String): String
     fun nogMeter(m: Int): String
     val stop: String
@@ -76,7 +88,7 @@ object NL : Teksten {
     override val scanTitel = "Waar ben je?"
     override val scanUitleg = "Richt je camera op de QR-code naast de deur van een lokaal."
     override val zoekQr = "QR-code zoeken…"
-    override fun qrGevonden(naam: String, n: Int, van: Int) = "QR-code $naam gevonden. Houd stil… ($n/$van)"
+    override fun qrGevonden(naam: String) = "QR-code $naam gevonden. Houd stil…"
     override fun qrTeVer(naam: String) = "QR-code $naam gezien. Kom iets dichterbij."
     override fun qrOnbekend(code: String) = "QR-code „$code” hoort niet bij dit gebouw."
     override val geenQr = "Geen QR-code? Kies je locatie"
@@ -102,11 +114,23 @@ object NL : Teksten {
     override val geenRoute = "Geen route gevonden. Zonder trappen is er misschien geen lift op de plannen."
     override val start = "Start"
     override val terug = "Terug"
-    override fun instructie(afslag: Afslag, meter: Int, doel: String) = when (afslag) {
-        Afslag.links -> "Over $meter m: sla linksaf"
-        Afslag.rechts -> "Over $meter m: sla rechtsaf"
-        Afslag.rechtdoor -> "Ga rechtdoor tot $doel ($meter m)"
+    override fun afslagTekst(afslag: Afslag, doel: String) = when (afslag) {
+        Afslag.links -> "Sla linksaf"
+        Afslag.rechts -> "Sla rechtsaf"
+        Afslag.rechtdoor -> "Ga rechtdoor tot $doel"
     }
+    override fun overMeter(m: Int) = "Over $m m"
+    override val nu = "Nu"
+    override fun daarna(afslag: Afslag) = when (afslag) {
+        Afslag.links -> "Daarna linksaf"
+        Afslag.rechts -> "Daarna rechtsaf"
+        Afslag.rechtdoor -> "Daarna rechtdoor"
+    }
+    override val kaart = "Kaart"
+    override val hulp = "Hulp"
+    override val recent = "Recent"
+    override val alle = "Alle"
+    override val wissen = "Wissen"
     override fun naarTrap(lift: Boolean, verdieping: String) = (if (lift) "de lift" else "de trap") + " naar $verdieping"
     override fun nogMeter(m: Int) = "Nog $m m"
     override val stop = "Stop"
@@ -132,7 +156,7 @@ object FR : Teksten {
     override val scanTitel = "Où es-tu ?"
     override val scanUitleg = "Vise le QR code à côté de la porte d'un local."
     override val zoekQr = "Recherche du QR code…"
-    override fun qrGevonden(naam: String, n: Int, van: Int) = "QR code $naam trouvé. Ne bouge pas… ($n/$van)"
+    override fun qrGevonden(naam: String) = "QR code $naam trouvé. Ne bouge pas…"
     override fun qrTeVer(naam: String) = "QR code $naam vu. Approche-toi un peu."
     override fun qrOnbekend(code: String) = "Le QR code « $code » n'appartient pas à ce bâtiment."
     override val geenQr = "Pas de QR code ? Choisis ta position"
@@ -158,11 +182,23 @@ object FR : Teksten {
     override val geenRoute = "Aucun itinéraire. Sans escaliers, il n'y a peut-être pas d'ascenseur sur les plans."
     override val start = "Démarrer"
     override val terug = "Retour"
-    override fun instructie(afslag: Afslag, meter: Int, doel: String) = when (afslag) {
-        Afslag.links -> "Dans $meter m : tourne à gauche"
-        Afslag.rechts -> "Dans $meter m : tourne à droite"
-        Afslag.rechtdoor -> "Continue tout droit jusqu'à $doel ($meter m)"
+    override fun afslagTekst(afslag: Afslag, doel: String) = when (afslag) {
+        Afslag.links -> "Tourne à gauche"
+        Afslag.rechts -> "Tourne à droite"
+        Afslag.rechtdoor -> "Continue jusqu'à $doel"
     }
+    override fun overMeter(m: Int) = "Dans $m m"
+    override val nu = "Maintenant"
+    override fun daarna(afslag: Afslag) = when (afslag) {
+        Afslag.links -> "Puis à gauche"
+        Afslag.rechts -> "Puis à droite"
+        Afslag.rechtdoor -> "Puis tout droit"
+    }
+    override val kaart = "Carte"
+    override val hulp = "Aide"
+    override val recent = "Récents"
+    override val alle = "Tous"
+    override val wissen = "Effacer"
     override fun naarTrap(lift: Boolean, verdieping: String) = (if (lift) "l'ascenseur" else "l'escalier") + " vers $verdieping"
     override fun nogMeter(m: Int) = "Encore $m m"
     override val stop = "Arrêter"
@@ -188,7 +224,7 @@ object EN : Teksten {
     override val scanTitel = "Where are you?"
     override val scanUitleg = "Point your camera at the QR code next to a room's door."
     override val zoekQr = "Looking for a QR code…"
-    override fun qrGevonden(naam: String, n: Int, van: Int) = "QR code $naam found. Hold still… ($n/$van)"
+    override fun qrGevonden(naam: String) = "QR code $naam found. Hold still…"
     override fun qrTeVer(naam: String) = "QR code $naam seen. Move a bit closer."
     override fun qrOnbekend(code: String) = "QR code “$code” doesn't belong to this building."
     override val geenQr = "No QR code? Choose your location"
@@ -214,11 +250,23 @@ object EN : Teksten {
     override val geenRoute = "No route found. Step-free, there may be no lift on the plans."
     override val start = "Start"
     override val terug = "Back"
-    override fun instructie(afslag: Afslag, meter: Int, doel: String) = when (afslag) {
-        Afslag.links -> "In $meter m: turn left"
-        Afslag.rechts -> "In $meter m: turn right"
-        Afslag.rechtdoor -> "Go straight to $doel ($meter m)"
+    override fun afslagTekst(afslag: Afslag, doel: String) = when (afslag) {
+        Afslag.links -> "Turn left"
+        Afslag.rechts -> "Turn right"
+        Afslag.rechtdoor -> "Continue to $doel"
     }
+    override fun overMeter(m: Int) = "In $m m"
+    override val nu = "Now"
+    override fun daarna(afslag: Afslag) = when (afslag) {
+        Afslag.links -> "Then turn left"
+        Afslag.rechts -> "Then turn right"
+        Afslag.rechtdoor -> "Then straight on"
+    }
+    override val kaart = "Map"
+    override val hulp = "Help"
+    override val recent = "Recent"
+    override val alle = "All"
+    override val wissen = "Clear"
     override fun naarTrap(lift: Boolean, verdieping: String) = (if (lift) "the lift" else "the stairs") + " to $verdieping"
     override fun nogMeter(m: Int) = "$m m to go"
     override val stop = "Stop"

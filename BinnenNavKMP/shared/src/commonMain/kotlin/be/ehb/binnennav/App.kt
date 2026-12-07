@@ -25,6 +25,9 @@ class Platform(
     val camera: @Composable (Modifier) -> Unit,
     val leesTaal: () -> String?,
     val bewaarTaal: (String) -> Unit,
+    /** Kleine instellingen bewaren tussen twee keer openen (bv. recente bestemmingen). */
+    val lees: (sleutel: String) -> String? = { null },
+    val bewaar: (sleutel: String, waarde: String) -> Unit = { _, _ -> },
 )
 
 @Composable
@@ -36,7 +39,7 @@ fun App(platform: Platform) {
     LaunchedEffect(Unit) {
         try {
             val graaf = GebouwLader.lees(Res.readBytes("files/gebouw.json").decodeToString())
-            model = NavModel(graaf, platform.ar).also {
+            model = NavModel(graaf, platform.ar, platform.lees, platform.bewaar).also {
                 // Eerste keer: eerst de taal kiezen (scherm uit het ontwerp).
                 if (platform.leesTaal() == null) it.toonTaalKeuze()
             }

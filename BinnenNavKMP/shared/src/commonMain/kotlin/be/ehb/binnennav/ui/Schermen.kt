@@ -1,5 +1,7 @@
 package be.ehb.binnennav.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +14,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -28,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -35,6 +41,7 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -43,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +60,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -61,6 +76,7 @@ import be.ehb.binnennav.model.Graaf
 import be.ehb.binnennav.model.Knoop
 import be.ehb.binnennav.model.KnoopSoort
 import be.ehb.binnennav.nav.Afslag
+import be.ehb.binnennav.nav.Instructie
 import be.ehb.binnennav.nav.NavModel
 import be.ehb.binnennav.nav.ScanStatus
 import be.ehb.binnennav.nav.Scherm
@@ -181,18 +197,19 @@ private fun Pagina(
             Text("BinnenNav", color = Donker, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text(
                 "NL · FR · EN", color = Inkt, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White).clickable { kop.onTaal() }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White).clickable(role = Role.Button) { kop.onTaal() }
+                    .heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 16.dp),
             )
         }
         Spacer(Modifier.height(16.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(32.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(48.dp)) {
             if (onTerug != null) {
+                // 48 dp aanraakvlak, het pijltje zelf blijft 28 dp.
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack, "Terug", tint = Inkt,
-                    modifier = Modifier.size(28.dp).clip(CircleShape).clickable { onTerug() }.padding(2.dp),
+                    modifier = Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { onTerug() }.padding(10.dp),
                 )
-                Spacer(Modifier.width(20.dp))
+                Spacer(Modifier.width(8.dp))
             }
             Text("${kop.o.campus}  /  $kruimel", color = Grijs, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp)
         }
@@ -255,10 +272,93 @@ private fun KaartVak(model: NavModel, verdieping: Int, route: List<Knoop>, hoogt
     }
 }
 
-private fun pijl(afslag: Afslag?) = when (afslag) {
-    Afslag.links -> "↰"
-    Afslag.rechts -> "↱"
-    else -> "↑"
+/**
+ * Instructie in een limoen vak: pijl-icoon, afstand in groot, wat je moet doen.
+ * Bocht vlak voor je: "Nu" (met een tik). Volgt er kort daarna nog een bocht, dan staat die eronder ("Daarna rechtsaf").
+ * liveRegion: VoiceOver/TalkBack lezen elke nieuwe instructie vanzelf voor.
+ */
+@Composable
+private fun InstructieVak(i: Instructie?, doelTekst: String, t: Teksten, etiket: String?) {
+    val bochtNu = i != null && i.afslag != Afslag.rechtdoor && i.meter <= 3
+    if (bochtNu) Tril(i, HapticFeedbackType.LongPress)
+    Vak(Limoen, Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+        etiket?.let { Etiket(it, Inkt); Tussen(8.dp) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(Donker), contentAlignment = Alignment.Center) {
+                Icon(Iconen.afslag(i?.afslag ?: Afslag.rechtdoor), null, tint = Limoen, modifier = Modifier.size(36.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column {
+                if (i == null) {
+                    Text("…", color = Inkt, fontSize = 26.sp)
+                } else {
+                    Text(if (bochtNu) t.nu else t.overMeter(afgerond(i.meter)), color = Inkt, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                    Text(t.afslagTekst(i.afslag, doelTekst), color = Inkt, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        i?.daarna?.let { d ->
+            Tussen(12.dp)
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Donker.copy(alpha = 0.1f)).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Iconen.afslag(d), null, tint = Donker, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(t.daarna(d), color = Donker, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            }
+        }
+    }
+}
+
+/** Resterende afstand + tijd en een voortgangsbalk (1,3 m/s, zoals het overzicht). */
+@Composable
+private fun Voortgang(model: NavModel, t: Teksten, kleur: Color = Inkt) {
+    val min = (model.resterend / 1.3f / 60f).toInt()
+    Text(t.nogMeter(afgerond(model.resterend)) + "  ·  " + (if (min == 0) t.minderDanMinuut else t.minuten(min)), color = kleur, fontSize = 16.sp)
+    Tussen(10.dp)
+    LinearProgressIndicator(
+        progress = { model.voortgang }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+        color = Donker, trackColor = Rand, drawStopIndicator = {},
+    )
+}
+
+/**
+ * Afstanden afronden zoals een gps: tot 10 m per meter, tot 50 m per 5 m, daarna per 10 m.
+ * Zo springt het getal niet bij elke stap.
+ */
+internal fun afgerond(m: Int): Int = when {
+    m < 10 -> m
+    m < 50 -> (m + 2) / 5 * 5
+    else -> (m + 5) / 10 * 10
+}
+
+/** Ronde icoonknop van 48 dp (minimale aanraakgrootte), met een tekst voor VoiceOver/TalkBack. */
+@Composable
+private fun RondeKnop(icoon: ImageVector, label: String, actief: Boolean = false, actie: () -> Unit) {
+    Surface(onClick = actie, shape = CircleShape, color = if (actief) Donker else Zacht, modifier = Modifier.size(48.dp)) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icoon, label, tint = if (actief) Limoen else Donker, modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+/** Filterknop (bv. per verdieping), minstens 48 dp hoog. */
+@Composable
+private fun Chip(tekst: String, actief: Boolean, actie: () -> Unit) {
+    Text(
+        tekst, color = if (actief) Color.White else Donker, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+        modifier = Modifier.clip(CircleShape).background(if (actief) Donker else Zacht)
+            .selectable(selected = actief, role = Role.Tab) { actie() }
+            .heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 16.dp),
+    )
+}
+
+/** Laat het toestel één keer kort trillen telkens [sleutel] verandert (en bij het verschijnen). */
+@Composable
+private fun Tril(sleutel: Any?, soort: HapticFeedbackType) {
+    val haptiek = LocalHapticFeedback.current
+    LaunchedEffect(sleutel) { haptiek.performHapticFeedback(soort) }
 }
 
 // MARK: - 13 · Taal
@@ -293,7 +393,7 @@ private fun TaalScherm(o: Ontwerp, kop: Kop, kies: (Taal) -> Unit, terug: () -> 
 private fun ScanScherm(model: NavModel, t: Teksten, o: Ontwerp, taal: Taal, onHandmatig: () -> Unit) {
     val status = when (val s = model.scanStatus) {
         ScanStatus.Zoeken -> if (!model.trackingGoed) t.bewegen else t.zoekQr
-        is ScanStatus.Gevonden -> t.qrGevonden(s.naam, s.aantal, s.nodig)
+        is ScanStatus.Gevonden -> t.qrGevonden(s.naam)
         is ScanStatus.TeVer -> t.qrTeVer(s.naam)
         is ScanStatus.Onbekend -> t.qrOnbekend(s.code)
     }
@@ -311,7 +411,24 @@ private fun ScanScherm(model: NavModel, t: Teksten, o: Ontwerp, taal: Taal, onHa
             Etiket("${o.campus}  /  ${o.kStart}", Grijs)
         }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(230.dp).border(4.dp, Limoen, RoundedCornerShape(28.dp)))
+            // Zoeker: limoen tijdens het zoeken, donkergroen zodra de code gevonden is, oranje bij een probleem.
+            // De ring vult zich terwijl de metingen binnenkomen (in plaats van "(2/4)" in tekst).
+            val scan = model.scanStatus
+            val kaderKleur by animateColorAsState(
+                when (scan) {
+                    is ScanStatus.Gevonden -> Donker
+                    is ScanStatus.TeVer, is ScanStatus.Onbekend -> Oranje
+                    ScanStatus.Zoeken -> Limoen
+                }
+            )
+            val voortgang by animateFloatAsState(if (scan is ScanStatus.Gevonden) scan.aantal.toFloat() / scan.nodig else 0f)
+            Box(Modifier.size(230.dp).border(4.dp, kaderKleur, RoundedCornerShape(28.dp)))
+            if (voortgang > 0f) {
+                CircularProgressIndicator(
+                    progress = { voortgang }, modifier = Modifier.size(72.dp),
+                    color = Limoen, trackColor = Color.White.copy(alpha = 0.3f), strokeWidth = 6.dp,
+                )
+            }
         }
         Vak(Limoen) {
             Text(t.scanUitleg, color = Inkt, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
@@ -385,7 +502,7 @@ private fun ZoekVeld(waarde: String, hint: String, wijzig: (String) -> Unit) {
         placeholder = { Text(hint, fontSize = 18.sp) }, singleLine = true, shape = KnopVorm,
         textStyle = MaterialTheme.typography.titleLarge.copy(color = Inkt),
         leadingIcon = { Icon(Icons.Default.Search, null, tint = Inkt) },
-        trailingIcon = { if (waarde.isNotEmpty()) IconButton(onClick = { wijzig("") }) { Icon(Icons.Default.Close, null) } },
+        trailingIcon = { if (waarde.isNotEmpty()) IconButton(onClick = { wijzig("") }) { Icon(Icons.Default.Close, "Wissen") } },
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = Donker, unfocusedBorderColor = Donker,
             focusedContainerColor = Color.White, unfocusedContainerColor = Color.White,
@@ -407,6 +524,7 @@ private fun LokaalRij(naam: String, onder: String, actief: Boolean, extra: Strin
 
 @Composable
 private fun BevestigScherm(model: NavModel, knoop: Knoop, t: Teksten, o: Ontwerp, kop: Kop, onElders: () -> Unit) {
+    Tril(knoop.id, HapticFeedbackType.Confirm)
     Pagina(
         kop, o.kStart, onTerug = null,
         knop = "${t.jaIkStaHier}  →" to { model.bevestig() },
@@ -435,8 +553,15 @@ private fun BestemmingScherm(model: NavModel, t: Teksten, o: Ontwerp, kop: Kop) 
     var zoek by remember { mutableStateOf("") }
     var gekozen by remember { mutableStateOf<Knoop?>(null) }
     val start = model.startKnoop
-    val lijst = remember(zoek) { model.graaf.zoekLokalen(zoek).filter { it.id != start?.id } }
-    val doel = gekozen?.takeIf { it in lijst } ?: lijst.singleOrNull()
+    // null = alle verdiepingen. Met ±470 lokalen is scrollen anders eindeloos.
+    var verdieping by remember { mutableStateOf<Int?>(null) }
+    val verdiepingen = remember { model.graaf.lokalen.map { it.verdieping }.distinct().sorted() }
+    val lijst = remember(zoek, verdieping) {
+        model.graaf.zoekLokalen(zoek).filter { it.id != start?.id && (verdieping == null || it.verdieping == verdieping) }
+    }
+    // Recente bestemmingen enkel als je (nog) niet zoekt of filtert.
+    val recent = if (zoek.isEmpty() && verdieping == null) model.recent.filter { it.id != start?.id } else emptyList()
+    val doel = gekozen?.takeIf { it in lijst || it in recent } ?: lijst.singleOrNull()
     Pagina(
         kop, if (zoek.isEmpty()) o.kBestemming else o.kZoeken, onTerug = { model.opnieuwScannen() },
         knop = (doel?.let { o.routeNaar(it.naam) } ?: o.routeNaar("…")) + "  →" to { doel?.let { model.kiesBestemming(it) } },
@@ -451,10 +576,21 @@ private fun BestemmingScherm(model: NavModel, t: Teksten, o: Ontwerp, kop: Kop) 
         ZoekVeld(zoek, t.zoekLokaal.substringBefore(" (")) { zoek = it; gekozen = null }
         Tussen(10.dp)
         Uitleg(if (zoek.isEmpty()) o.zoekVoorbeeld else o.spatiesUitleg)
+        Tussen(12.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            Chip(t.alle, verdieping == null) { verdieping = null; gekozen = null }
+            for (v in verdiepingen) Chip(model.graaf.naam(v), verdieping == v) { verdieping = if (verdieping == v) null else v; gekozen = null }
+        }
         Tussen(16.dp)
-        Etiket(if (zoek.isEmpty()) o.suggesties else o.gevonden(lijst.size), Grijs)
-        Tussen(10.dp)
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (recent.isNotEmpty()) {
+                item(key = "kop-recent") { Etiket(t.recent.uppercase(), Grijs) }
+                items(recent, key = { "recent-" + it.id }) { k ->
+                    LokaalRij(k.naam, model.graaf.plek(k, o), actief = k == doel) { gekozen = k }
+                }
+                item(key = "tussen-recent") { Tussen(6.dp) }
+            }
+            item(key = "kop-lijst") { Etiket(if (zoek.isEmpty() && verdieping == null) o.suggesties else o.gevonden(lijst.size), Grijs) }
             if (lijst.isEmpty()) item { Uitleg(t.geenResultaten) }
             items(lijst.take(80), key = { it.id }) { k ->
                 LokaalRij(k.naam, model.graaf.plek(k, o), actief = k == doel) { gekozen = k }
@@ -554,18 +690,9 @@ private fun NavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp, kop: Kop) {
         }
         Titel(if (tussen != null) o.loopNaar(lift) else o.bijna)
         Tussen(18.dp)
-        Vak(Limoen) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(pijl(i?.afslag), color = Inkt, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    if (i == null) "…" else t.instructie(i.afslag, i.meter, doelTekst),
-                    color = Inkt, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Tussen(6.dp)
-            Text(t.nogMeter(model.resterend), color = Inkt, fontSize = 16.sp)
-        }
+        InstructieVak(i, doelTekst, t, etiket = null)
+        Tussen(12.dp)
+        Voortgang(model, t)
         Tussen()
         KaartVak(model, model.startKnoop?.verdieping ?: doel.verdieping, model.route, 220.dp)
         Tussen()
@@ -583,15 +710,7 @@ private fun ArNavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp) {
     val tussen = model.tussenDoel
     val doelTekst = if (tussen != null) t.naarTrap(tussen.soort == KnoopSoort.lift, model.graaf.naam(model.volgendeVerdieping ?: doel.verdieping)) else doel.naam
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
-        val i = model.instructie
-        Vak(Limoen) {
-            if (model.stappen > 1) { Etiket(o.stap(model.stap, model.stappen), Inkt); Tussen(6.dp) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(pijl(i?.afslag), color = Inkt, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(14.dp))
-                Text(if (i == null) "…" else t.instructie(i.afslag, i.meter, doelTekst), color = Inkt, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
+        InstructieVak(model.instructie, doelTekst, t, etiket = if (model.stappen > 1) o.stap(model.stap, model.stappen) else null)
         // Tracking kwijt (te snel bewogen, witte muur, te donker): pijlen kunnen dan verschuiven.
         if (!model.trackingGoed) {
             Tussen(8.dp)
@@ -599,11 +718,16 @@ private fun ArNavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp) {
         }
         if (model.vanRoute) {
             Tussen(8.dp)
-            Surface(shape = Rond, color = Oranje, modifier = Modifier.clickable { model.hulpOpen = true }) {
-                Text("⚠️  ${t.vanRoute}", color = Color.White, modifier = Modifier.padding(14.dp))
+            Tril(Unit, HapticFeedbackType.Reject)
+            Surface(shape = Rond, color = Oranje, modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { model.hulpOpen = true }) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Warning, null, tint = Inkt)
+                    Spacer(Modifier.width(10.dp))
+                    Text(t.vanRoute, color = Inkt, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
-        // Rechtop = camera + meebewegend kaartje; toestel plat of knop 🗺 = grote kaart.
+        // Rechtop = camera + meebewegend kaartje; toestel plat of kaartknop = grote kaart.
         var kaartOpen by remember { mutableStateOf(false) }
         val groteKaart = kaartOpen || model.toestelPlat
         Tussen(12.dp)
@@ -616,22 +740,18 @@ private fun ArNavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp) {
         Tussen(12.dp)
         Vak(Color.White) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(doel.naam, color = Inkt, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                    Text(t.nogMeter(model.resterend), color = Grijs)
-                }
-                Surface(shape = CircleShape, color = if (kaartOpen) Donker else Zacht, modifier = Modifier.clickable { kaartOpen = !kaartOpen }) {
-                    Text("🗺", fontSize = 20.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
-                }
+                Text(doel.naam, color = Inkt, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                RondeKnop(Iconen.Kaart, t.kaart, actief = kaartOpen) { kaartOpen = !kaartOpen }
                 Spacer(Modifier.width(8.dp))
-                Surface(shape = CircleShape, color = Zacht, modifier = Modifier.clickable { model.hulpOpen = true }) {
-                    Text("?", color = Donker, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
-                }
+                RondeKnop(Iconen.Hulp, t.hulp) { model.hulpOpen = true }
                 Spacer(Modifier.width(8.dp))
-                Button(onClick = { model.terugNaarBestemming() }, colors = ButtonDefaults.buttonColors(containerColor = Rood), shape = KnopVorm) {
-                    Text(t.stop)
-                }
+                Button(
+                    onClick = { model.terugNaarBestemming() }, colors = ButtonDefaults.buttonColors(containerColor = Rood),
+                    shape = KnopVorm, modifier = Modifier.height(48.dp),
+                ) { Text(t.stop, fontWeight = FontWeight.SemiBold) }
             }
+            Tussen(8.dp)
+            Voortgang(model, t, Grijs)
         }
     }
 }
@@ -650,7 +770,11 @@ private fun WisselScherm(model: NavModel, s: Scherm.VerdiepingWissel, o: Ontwerp
         Titel(o.neem(lift, naar))
         Tussen(18.dp)
         Column(Modifier.fillMaxWidth().clip(Rond).background(Donker).padding(18.dp)) {
-            Etiket("↑  " + if (lift) o.drukOp else o.gaNaar, Limoen)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (lift) Iconen.Lift else Iconen.Trap, null, tint = Limoen, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Etiket(if (lift) o.drukOp else o.gaNaar, Limoen)
+            }
             Text(s.naarVerdieping.toString(), color = Color.White, fontSize = 88.sp, fontWeight = FontWeight.SemiBold)
             Text(naar, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         }
@@ -689,6 +813,7 @@ private fun WisselScherm(model: NavModel, s: Scherm.VerdiepingWissel, o: Ontwerp
 
 @Composable
 private fun AangekomenScherm(model: NavModel, doel: Knoop, o: Ontwerp, kop: Kop) {
+    Tril(doel.id, HapticFeedbackType.Confirm)
     Pagina(
         kop, o.kAangekomen, onTerug = { model.nieuweBestemming() },
         knop = o.nieuweRoute to { model.nieuweBestemming() },

@@ -8,8 +8,11 @@ import kotlin.math.sqrt
 /** Wat de gebruiker nu moet doen. */
 enum class Afslag { rechtdoor, links, rechts }
 
-/** Volgende instructie: [afslag] over [meter] meter (rechtdoor = tot het einde van dit stuk). */
-data class Instructie(val afslag: Afslag, val meter: Int)
+/**
+ * Volgende instructie: [afslag] over [meter] meter (rechtdoor = tot het einde van dit stuk).
+ * [daarna] = de bocht die kort na deze volgt (binnen [DAARNA_BINNEN] m), om die al aan te kondigen; anders null.
+ */
+data class Instructie(val afslag: Afslag, val meter: Int, val daarna: Afslag? = null)
 
 /** Stand van de gebruiker op de route, per camerabeeld. */
 data class Stand(val resterend: Float, val afwijking: Float, val instructie: Instructie)
@@ -94,9 +97,12 @@ class RouteVolger(punten: List<Punt3>) {
 
     /** Instructie vanaf een plaats op de route (ook zonder AR bruikbaar, met boog 0). */
     fun instructie(boog: Float): Instructie {
-        val volgende = bochten.firstOrNull { it.first > boog + 0.5f }
-        return if (volgende != null) Instructie(volgende.second, (volgende.first - boog).toInt().coerceAtLeast(0))
-        else Instructie(Afslag.rechtdoor, (totaal - boog).toInt().coerceAtLeast(0))
+        val i = bochten.indexOfFirst { it.first > boog + 0.5f }
+        return if (i >= 0) {
+            val (plaats, afslag) = bochten[i]
+            val daarna = bochten.getOrNull(i + 1)?.takeIf { it.first - plaats < DAARNA_BINNEN }?.second
+            Instructie(afslag, (plaats - boog).toInt().coerceAtLeast(0), daarna)
+        } else Instructie(Afslag.rechtdoor, (totaal - boog).toInt().coerceAtLeast(0))
     }
 
     private fun puntOp(boog: Float): Triple<Punt3, Float, Float> {
@@ -115,6 +121,8 @@ class RouteVolger(punten: List<Punt3>) {
     companion object {
         const val ZICHTBARE_AFSTAND = 8f
         const val TUSSENAFSTAND = 0.7f
+        /** Een tweede bocht binnen zoveel meter na de eerste wordt al samen aangekondigd ("daarna rechtsaf"). */
+        const val DAARNA_BINNEN = 12f
         /** Iets boven de vloer zodat de pijlen niet in het vloervlak (of de LiDAR-mesh) flikkeren. */
         const val HOOGTE = 0.04f
         /** Kleinere hoeken (radialen, ±30°) tellen niet als bocht. */
