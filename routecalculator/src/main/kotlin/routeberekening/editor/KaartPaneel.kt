@@ -198,6 +198,7 @@ class KaartPaneel(private val app: Hoofdvenster) : JPanel() {
         val m = muis
         tekenAchtergrond(g, pl)
         tekenVerbindingen(g, project, pl, Color(50, 50, 60, 200), 2 / zoom)
+        tekenRoute(g, project, app.route, pl, r)
 
         for (n in project.nodesOp(pl)) {
             tekenNode(g, n, r)

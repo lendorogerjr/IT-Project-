@@ -37,6 +37,9 @@ De eerste keer bouwen duurt een halve minuut. In VS Code kan het ook via Termina
 4. **Verbinden**: klik twee nodes; twee verbonden nodes aanklikken wist de verbinding.
    Tussen gebouwen: ingang aanklikken, ander plan kiezen, andere ingang aanklikken, afstand in meter ingeven.
 5. **Selecteren**: node verslepen, eigenschappen aanpassen in het tabblad *Node*. Delete verwijdert.
+6. **Controleer**: meldt fouten zoals een eindpunt zonder naam of met twee verbindingen, een plan zonder schaal
+   of losse delen van het netwerk.
+7. **Kaart > Route testen…**: tijdelijk, tik vertrek en bestemming in. Stap 7 vervangt dit door het tabblad *Route*.
 
 Zoomen met het scrollwiel, schuiven met de rechtermuisknop, *Passend* toont het hele plan.
 **Bestand > Voorbeeld openen** laadt het testnetwerk (3 verdiepingen, 2 trappen, 1 lift).
@@ -49,3 +52,4 @@ Zoomen met het scrollwiel, schuiven met de rechtermuisknop, *Passend* toont het 
 | `editor` | De interface (vanaf stap 2) |
 
 De calculator weet niets van de interface.
+`Koppeling.kt` zet de kaart (pixels) om naar een `Campus` (meter), daarna rekent `Routezoeker` zoals voorheen.

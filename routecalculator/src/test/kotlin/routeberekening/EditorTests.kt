@@ -12,6 +12,11 @@ import routeberekening.editor.Voorbeeld
 import routeberekening.editor.nieuweId
 import routeberekening.editor.verbindTrappenEnLiften
 import routeberekening.model.NodeType
+import routeberekening.editor.controle
+import routeberekening.editor.naarCampus
+import routeberekening.editor.node
+import routeberekening.model.Profiel
+import routeberekening.zoeken.Routezoeker
 
 // Testen voor de editor, per stap.
 
@@ -54,4 +59,20 @@ fun nodeTests() {
     controleer("Nodes opslaan en openen", terug.nodes.size == 26 && terug.verbindingen.size == 28 &&
         terug.nodes.first { it.id == "0_lokF" }.toegang == setOf("leerkracht") && terug.nodes.first { it.id == "0_deurB" }.gesloten)
     f.delete()
+}
+
+fun koppelingTests() {
+    println("--- Stap 6: kaart naar calculator")
+    val v = Voorbeeld.project()
+    val z = Routezoeker(v.naarCampus().netwerk())
+    controleer("Voorbeeld via kaart: A -> B (14)", z.zoek("kaai/0_lokA", "kaai/0_lokB", Profiel.LEERLING), 14.0,
+        listOf("0_lokA", "0_deurA", "0_g1", "0_g2", "0_deurB", "0_lokB"))
+    controleer("Voorbeeld via kaart: A -> G (59)", z.zoek("kaai/0_lokA", "kaai/2_lokG", Profiel.LEERLING), 59.0,
+        listOf("0_lokA", "0_deurA", "0_g1", "0_trapA", "1_trapA", "2_trapA", "2_g1", "2_g3", "2_deurG", "2_lokG"))
+    controleer("Voorbeeld via kaart: rolstoel (84)", z.zoek("kaai/0_lokA", "kaai/1_lokE", Profiel.ROLSTOEL)?.totaleKost == 84.0)
+    controleer("Controle voorbeeld: geen fouten", v.controle().isEmpty(), v.controle().toString())
+    v.verbindingen += EVerbinding("kaai/0_lokA", "kaai/0_g1")
+    v.nodes += ENode("9_r1", "kaai", NodeType.ROUTE, 0, 1.0, 1.0)
+    val m = v.controle()
+    controleer("Controle vindt fouten", m.any { "0_lokA" in it } && m.any { "Losse groep" in it }, m.toString())
 }

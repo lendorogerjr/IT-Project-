@@ -1,29 +1,24 @@
-# Stap 5: Nodes toevoegen
+# Stap 6: Routeberekening op basis van de calculator
 
-De eerste invoer, deel 2: het netwerk op de plattegrond tekenen.
+De kaart wordt gekoppeld aan de calculator.
 
-- `Nodes.kt` (nieuw): `ENode` en `EVerbinding`, hulpfuncties (id maken, verwijderen, trappen en liften met
-  dezelfde naam tussen verdiepingen verbinden) en het tekenen van nodes en verbindingen.
-- `NodePaneel.kt` (nieuw): tabblad Node: naam, type, toegang per profiel, gesloten, verwijderen.
-- `Voorbeeld.kt` (nieuw): het testnetwerk als kaart (Bestand > Voorbeeld openen).
-- `Project.kt`: profielen, nodes en verbindingen, ook bij opslaan en openen.
-- `KaartPaneel.kt`: nodes plaatsen, selecteren, verslepen, verbinden, Delete, uitlijnen op rechte hoeken, voorproefje.
-- `Hoofdvenster.kt`: plaatsen, verbinden (ook tussen gebouwen met een afstand), profielen, automatisch verbinden.
+- `Koppeling.kt` (nieuw): `naarCampus()` zet de kaart (pixels) om naar de invoer van de calculator (meter),
+  `controle()` zoekt fouten in de kaart, `tekenRoute()` tekent de route met pijlen op het plan.
+- `Hoofdvenster.kt`: `berekenRoute()` laat `Routezoeker` rekenen en toont de route; menu en knop *Controleer*;
+  de plannenlijst toont waar de route loopt. Tijdelijk: Kaart > *Route testen…* om namen in te tikken
+  (stap 7 vervangt dit).
 
-**Testen:** Bestand > Voorbeeld openen, of teken zelf een gang met lokalen, deuren en een trap.
-`bash run.sh test` (23 geslaagd).
+**Testen:** Bestand > Voorbeeld openen, Kaart > Route testen… (Lokaal A naar Lokaal G).
+`bash run.sh test` (28 geslaagd).
 
-## Bestanden ten opzichte van stap 4
+## Bestanden ten opzichte van stap 5
 
 Nieuw:
-- `src/main/kotlin/routeberekening/editor/NodePaneel.kt`
-- `src/main/kotlin/routeberekening/editor/Nodes.kt`
-- `src/main/kotlin/routeberekening/editor/Voorbeeld.kt`
+- `src/main/kotlin/routeberekening/editor/Koppeling.kt`
 
 Gewijzigd:
 - `README.md`
 - `src/main/kotlin/routeberekening/editor/Hoofdvenster.kt`
 - `src/main/kotlin/routeberekening/editor/KaartPaneel.kt`
-- `src/main/kotlin/routeberekening/editor/Project.kt`
 - `src/test/kotlin/routeberekening/EditorTests.kt`
 - `src/test/kotlin/routeberekening/Tests.kt`

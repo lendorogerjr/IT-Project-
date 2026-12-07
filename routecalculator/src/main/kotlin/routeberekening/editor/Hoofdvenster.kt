@@ -1,6 +1,9 @@
 package routeberekening.editor
 
 import routeberekening.model.NodeType
+import routeberekening.model.Profiel
+import routeberekening.zoeken.Route
+import routeberekening.zoeken.Routezoeker
 import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.Dimension
@@ -29,6 +32,7 @@ import javax.swing.JPanel
 import javax.swing.JScrollPane
 import javax.swing.JSpinner
 import javax.swing.JTabbedPane
+import javax.swing.JTextArea
 import javax.swing.JTextField
 import javax.swing.JToggleButton
 import javax.swing.JToolBar
@@ -49,6 +53,11 @@ class Hoofdvenster : JFrame() {
     var geselecteerd: ENode? = null
         private set
     var verbindVan: ENode? = null
+    var route: List<ENode> = emptyList()
+        private set
+    var laatsteRoute: Route? = null
+        private set
+    private var laatsteProfiel = ""
 
     val kaart = KaartPaneel(this)
     private val nodePaneel = NodePaneel(this)
@@ -72,7 +81,7 @@ class Hoofdvenster : JFrame() {
             override fun getListCellRendererComponent(list: JList<*>?, value: Any?, index: Int, sel: Boolean, focus: Boolean): Component {
                 super.getListCellRendererComponent(list, value, index, sel, focus)
                 val p = value as Plan
-                val opRoute = false
+                val opRoute = route.any { project.opPlan(it, p) }
                 text = "<html><b>Verdieping ${p.verdieping}</b>" +
                     (if (opRoute) " <font color='#e10078'>● route</font>" else "") +
                     "<br><font color='#666666'>${project.gebouwNaam(p.gebouw)}</font>" +
@@ -148,6 +157,9 @@ class Hoofdvenster : JFrame() {
                 melding("$n verbinding(en) tussen verdiepingen toegevoegd.")
             })
             add(item("Profielen…") { profielen() })
+            addSeparator()
+            add(item("Controleer netwerk", KeyEvent.VK_K) { controleer() })
+            add(item("Route testen…", KeyEvent.VK_R) { routeTesten() })
         }
         return JMenuBar().apply { add(bestand); add(kaartMenu) }
     }
@@ -182,6 +194,7 @@ class Hoofdvenster : JFrame() {
         balk.add(auto)
         balk.addSeparator()
         balk.add(JButton("Passend").apply { addActionListener { kaart.passend() } })
+        balk.add(JButton("Controleer").apply { addActionListener { controleer() } })
         return balk
     }
 
@@ -211,6 +224,8 @@ class Hoofdvenster : JFrame() {
         project = p
         geselecteerd = null
         verbindVan = null
+        route = emptyList()
+        laatsteRoute = null
         vulPlannen()
         huidigPlan = null
         planModel.elements().toList().firstOrNull()?.let { planLijst.setSelectedValue(it, true) }
@@ -236,6 +251,10 @@ class Hoofdvenster : JFrame() {
     /** Na elke wijziging aan de kaart. Vanaf stap 6: de berekende route klopt dan niet meer. */
     fun wijzig() {
         project.gewijzigd = true
+        if (route.isNotEmpty()) {
+            route = emptyList()
+            laatsteRoute = null
+        }
         titel()
         kaart.repaint()
         planLijst.repaint()
@@ -479,5 +498,58 @@ class Hoofdvenster : JFrame() {
         project.profielen += nieuw
         nodePaneel.toon(geselecteerd)
         wijzig()
+    }
+
+    // ---------- route (op basis van de calculator) ----------
+
+    /** Bouwt het netwerk uit de kaart, laat de calculator rekenen en toont de route op de kaart. */
+    fun berekenRoute(start: ENode, doel: ENode, profiel: String): String {
+        val netwerk = try {
+            project.naarCampus().netwerk()
+        } catch (e: IllegalArgumentException) {
+            return "De kaart heeft een fout: ${e.message}\n\nGebruik Kaart > Controleer netwerk."
+        }
+        val r = Routezoeker(netwerk).zoek(start.sleutel, doel.sleutel, Profiel(profiel))
+        if (r == null) {
+            route = emptyList()
+            laatsteRoute = null
+            kaart.repaint()
+            planLijst.repaint()
+            return "Geen route gevonden voor profiel \"$profiel\".\n\nMisschien is een deur, trap of lift niet toegankelijk voor dit profiel, gesloten, of niet verbonden. Gebruik Kaart > Controleer netwerk."
+        }
+        route = r.nodes.map { project.node(it.sleutel)!! }
+        laatsteRoute = r
+        laatsteProfiel = profiel
+        project.planVan(start)?.let { if (it !== huidigPlan) planLijst.setSelectedValue(it, true) }
+        planLijst.repaint()
+        kaart.repaint()
+        return "Kost: ${r.totaleKost}\n\n" + r.aanwijzingen.joinToString("\n") { it.tekst }
+    }
+
+    /** Tijdelijk in stap 6: een route testen door de namen in te tikken. Stap 7 vervangt dit door het tabblad Route. */
+    private fun routeTesten() {
+        val startVeld = JTextField("Lokaal A", 14)
+        val doelVeld = JTextField("Lokaal G", 14)
+        val profielVeld = javax.swing.JComboBox(project.profielen.toTypedArray())
+        val paneel = formulier("Vertrek (naam of id)", startVeld, "Bestemming (naam of id)", doelVeld, "Profiel", profielVeld)
+        if (JOptionPane.showConfirmDialog(this, paneel, "Route testen", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return
+        fun zoekNode(s: String) = project.nodes.firstOrNull { it.naam == s.trim() || it.id == s.trim() }
+        val a = zoekNode(startVeld.text)
+        val b = zoekNode(doelVeld.text)
+        if (a == null || b == null) { JOptionPane.showMessageDialog(this, "Vertrek of bestemming niet gevonden."); return }
+        JOptionPane.showMessageDialog(this, berekenRoute(a, b, profielVeld.selectedItem as String), "Route", JOptionPane.INFORMATION_MESSAGE)
+    }
+
+    private fun controleer() {
+        val meldingen = project.controle()
+        if (meldingen.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Geen fouten gevonden. De kaart is klaar voor de calculator.", "Controle", JOptionPane.INFORMATION_MESSAGE)
+            return
+        }
+        val tekst = JTextArea(meldingen.joinToString("\n") { "• $it" }, 16, 70)
+        tekst.isEditable = false
+        tekst.lineWrap = true
+        tekst.wrapStyleWord = true
+        JOptionPane.showMessageDialog(this, JScrollPane(tekst), "Controle: ${meldingen.size} punt(en)", JOptionPane.WARNING_MESSAGE)
     }
 }

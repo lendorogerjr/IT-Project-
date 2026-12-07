@@ -24,6 +24,7 @@ fun main() {
     calculatorTests()
     kaartTests()
     nodeTests()
+    koppelingTests()
     println("\nResultaat: $geslaagd geslaagd, $mislukt mislukt")
     if (mislukt > 0) exitProcess(1)
 }
