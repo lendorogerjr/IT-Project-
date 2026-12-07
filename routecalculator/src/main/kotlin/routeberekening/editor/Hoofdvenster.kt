@@ -61,6 +61,7 @@ class Hoofdvenster : JFrame() {
 
     val kaart = KaartPaneel(this)
     private val nodePaneel = NodePaneel(this)
+    private val routePaneel = RoutePaneel(this)
     private val planModel = DefaultListModel<Plan>()
     private val planLijst = JList(planModel)
     private val status = JLabel(" ")
@@ -107,8 +108,9 @@ class Hoofdvenster : JFrame() {
             border = null
             horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
         })
-        tabs.addTab("Route", JLabel("Vertrek, bestemming en profiel (stap 7)"))
+        tabs.addTab("Route", routePaneel)
         tabs.preferredSize = Dimension(330, 0)
+        tabs.addChangeListener { if (tabs.selectedIndex == 1) routePaneel.vernieuw() }
 
         val onder = JPanel(BorderLayout()).apply {
             border = EmptyBorder(4, 10, 4, 10)
@@ -159,7 +161,6 @@ class Hoofdvenster : JFrame() {
             add(item("Profielen…") { profielen() })
             addSeparator()
             add(item("Controleer netwerk", KeyEvent.VK_K) { controleer() })
-            add(item("Route testen…", KeyEvent.VK_R) { routeTesten() })
         }
         return JMenuBar().apply { add(bestand); add(kaartMenu) }
     }
@@ -231,6 +232,7 @@ class Hoofdvenster : JFrame() {
         planModel.elements().toList().firstOrNull()?.let { planLijst.setSelectedValue(it, true) }
         huidigPlan = planLijst.selectedValue
         nodePaneel.toon(null)
+        routePaneel.vernieuw()
         titel()
         SwingUtilities.invokeLater { kaart.passend() }
         toonHulp()
@@ -254,6 +256,7 @@ class Hoofdvenster : JFrame() {
         if (route.isNotEmpty()) {
             route = emptyList()
             laatsteRoute = null
+            routePaneel.routeVervallen()
         }
         titel()
         kaart.repaint()
@@ -497,6 +500,7 @@ class Hoofdvenster : JFrame() {
         project.profielen.clear()
         project.profielen += nieuw
         nodePaneel.toon(geselecteerd)
+        routePaneel.vernieuw()
         wijzig()
     }
 
@@ -523,21 +527,7 @@ class Hoofdvenster : JFrame() {
         project.planVan(start)?.let { if (it !== huidigPlan) planLijst.setSelectedValue(it, true) }
         planLijst.repaint()
         kaart.repaint()
-        return "Kost: ${r.totaleKost}\n\n" + r.aanwijzingen.joinToString("\n") { it.tekst }
-    }
-
-    /** Tijdelijk in stap 6: een route testen door de namen in te tikken. Stap 7 vervangt dit door het tabblad Route. */
-    private fun routeTesten() {
-        val startVeld = JTextField("Lokaal A", 14)
-        val doelVeld = JTextField("Lokaal G", 14)
-        val profielVeld = javax.swing.JComboBox(project.profielen.toTypedArray())
-        val paneel = formulier("Vertrek (naam of id)", startVeld, "Bestemming (naam of id)", doelVeld, "Profiel", profielVeld)
-        if (JOptionPane.showConfirmDialog(this, paneel, "Route testen", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return
-        fun zoekNode(s: String) = project.nodes.firstOrNull { it.naam == s.trim() || it.id == s.trim() }
-        val a = zoekNode(startVeld.text)
-        val b = zoekNode(doelVeld.text)
-        if (a == null || b == null) { JOptionPane.showMessageDialog(this, "Vertrek of bestemming niet gevonden."); return }
-        JOptionPane.showMessageDialog(this, berekenRoute(a, b, profielVeld.selectedItem as String), "Route", JOptionPane.INFORMATION_MESSAGE)
+        return routeTekst(project, r, profiel)
     }
 
     private fun controleer() {

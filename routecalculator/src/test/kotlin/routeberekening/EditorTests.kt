@@ -17,6 +17,7 @@ import routeberekening.editor.naarCampus
 import routeberekening.editor.node
 import routeberekening.model.Profiel
 import routeberekening.zoeken.Routezoeker
+import routeberekening.editor.routeTekst
 
 // Testen voor de editor, per stap.
 
@@ -75,4 +76,12 @@ fun koppelingTests() {
     v.nodes += ENode("9_r1", "kaai", NodeType.ROUTE, 0, 1.0, 1.0)
     val m = v.controle()
     controleer("Controle vindt fouten", m.any { "0_lokA" in it } && m.any { "Losse groep" in it }, m.toString())
+}
+
+fun routeTests() {
+    println("--- Stap 7: route-invoer en aanwijzingen")
+    val v = Voorbeeld.project()
+    val r = Routezoeker(v.naarCampus().netwerk()).zoek("kaai/0_lokA", "kaai/2_lokG", Profiel.LEERLING)!!
+    val tekst = routeTekst(v, r, "leerling")
+    controleer("Routetekst", "3. Neem Trap A naar verdieping 2" in tekst && "ca. 90 m" in tekst, "\n$tekst")
 }

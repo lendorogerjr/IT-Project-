@@ -25,6 +25,7 @@ fun main() {
     kaartTests()
     nodeTests()
     koppelingTests()
+    routeTests()
     println("\nResultaat: $geslaagd geslaagd, $mislukt mislukt")
     if (mislukt > 0) exitProcess(1)
 }

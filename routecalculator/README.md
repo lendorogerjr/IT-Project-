@@ -39,7 +39,8 @@ De eerste keer bouwen duurt een halve minuut. In VS Code kan het ook via Termina
 5. **Selecteren**: node verslepen, eigenschappen aanpassen in het tabblad *Node*. Delete verwijdert.
 6. **Controleer**: meldt fouten zoals een eindpunt zonder naam of met twee verbindingen, een plan zonder schaal
    of losse delen van het netwerk.
-7. **Kaart > Route testen…**: tijdelijk, tik vertrek en bestemming in. Stap 7 vervangt dit door het tabblad *Route*.
+7. **Route**: kies vertrek, bestemming en profiel, klik *Bereken route*. *Geselecteerde node* neemt de node die je
+   op de kaart aanklikte, bv. de deur waar de QR-code hangt.
 
 Zoomen met het scrollwiel, schuiven met de rechtermuisknop, *Passend* toont het hele plan.
 **Bestand > Voorbeeld openen** laadt het testnetwerk (3 verdiepingen, 2 trappen, 1 lift).

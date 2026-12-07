@@ -1,24 +1,21 @@
-# Stap 6: Routeberekening op basis van de calculator
+# Stap 7: Tweede invoer: vertrek, bestemming en profiel
 
-De kaart wordt gekoppeld aan de calculator.
+De tweede invoer van de calculator krijgt een eigen tabblad.
 
-- `Koppeling.kt` (nieuw): `naarCampus()` zet de kaart (pixels) om naar de invoer van de calculator (meter),
-  `controle()` zoekt fouten in de kaart, `tekenRoute()` tekent de route met pijlen op het plan.
-- `Hoofdvenster.kt`: `berekenRoute()` laat `Routezoeker` rekenen en toont de route; menu en knop *Controleer*;
-  de plannenlijst toont waar de route loopt. Tijdelijk: Kaart > *Route testen…* om namen in te tikken
-  (stap 7 vervangt dit).
+- `RoutePaneel.kt` (nieuw): tabblad Route met vertrek, bestemming en profiel, *Geselecteerde node* (bv. de deur met
+  de QR-code), *Omdraaien*, *Bereken route*, en de aanwijzingen als tekst (`routeTekst()`, `routeAfstand()`).
+- `Hoofdvenster.kt`: het tijdelijke menu *Route testen…* is weg; een wijziging aan de kaart maakt de route ongeldig.
 
-**Testen:** Bestand > Voorbeeld openen, Kaart > Route testen… (Lokaal A naar Lokaal G).
-`bash run.sh test` (28 geslaagd).
+**Testen:** Voorbeeld openen, tabblad Route, kies Lokaal A, Lokaal G, leerling en daarna rolstoel.
+`bash run.sh test` (29 geslaagd).
 
-## Bestanden ten opzichte van stap 5
+## Bestanden ten opzichte van stap 6
 
 Nieuw:
-- `src/main/kotlin/routeberekening/editor/Koppeling.kt`
+- `src/main/kotlin/routeberekening/editor/RoutePaneel.kt`
 
 Gewijzigd:
 - `README.md`
 - `src/main/kotlin/routeberekening/editor/Hoofdvenster.kt`
-- `src/main/kotlin/routeberekening/editor/KaartPaneel.kt`
 - `src/test/kotlin/routeberekening/EditorTests.kt`
 - `src/test/kotlin/routeberekening/Tests.kt`
