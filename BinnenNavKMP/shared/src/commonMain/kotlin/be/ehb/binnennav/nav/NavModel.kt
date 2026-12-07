@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import be.ehb.binnennav.model.Graaf
 import be.ehb.binnennav.model.Knoop
 import be.ehb.binnennav.model.KnoopSoort
+import be.ehb.binnennav.model.Profiel
 import be.ehb.binnennav.model.RouteOverzicht
 import be.ehb.binnennav.model.Vec2
 
@@ -123,7 +124,10 @@ class NavModel(
     private var anker: Pair<Knoop, StartpuntMeting>? = null
     private var volger: RouteVolger? = null
     private var zichtbaar = BooleanArray(0)
-    private var zonderTrappen = false
+    /** Wie de route volgt; bewaard op het toestel. Rolstoel = zonder trappen. */
+    var profiel: Profiel by mutableStateOf(Profiel.van(lees(PROFIEL_SLEUTEL)) ?: Profiel.leerling)
+        private set
+    private val zonderTrappen: Boolean get() = profiel == Profiel.rolstoel
     private var restNaTussenDoel = 0f
     /** Eerste punt op de verdieping waar de route na de trap/lift verdergaat. */
     private var landing: Knoop? = null
@@ -198,18 +202,19 @@ class NavModel(
         scherm = Scherm.Bevestigen(knoop, meting)
     }
 
-    fun kiesBestemming(doel: Knoop, zonderTrappen: Boolean = this.zonderTrappen) {
+    fun kiesBestemming(doel: Knoop) {
         val start = startKnoop ?: return
-        this.zonderTrappen = zonderTrappen
         this.doel = doel
-        val route = graaf.kortsteRoute(start.id, doel.id, zonderTrappen)
+        val route = graaf.kortsteRoute(start.id, doel.id, profiel = profiel)
         geenRoute = route == null
         scherm = Scherm.Overzicht(doel, route?.let { RouteOverzicht(it, graaf) }, zonderTrappen)
     }
 
-    fun zetZonderTrappen(aan: Boolean) {
-        val d = doel ?: return
-        kiesBestemming(d, aan)
+    /** Profiel kiezen (in het route-overzicht); de route wordt meteen herberekend. */
+    fun zetProfiel(p: Profiel) {
+        profiel = p
+        bewaar(PROFIEL_SLEUTEL, p.name)
+        doel?.let { kiesBestemming(it) }
     }
 
     fun terugNaarBestemming() {
@@ -400,7 +405,7 @@ class NavModel(
 
     private fun tekenRoute(doel: Knoop): Boolean {
         val start = startKnoop ?: return false
-        val route = graaf.kortsteRoute(start.id, doel.id, zonderTrappen)
+        val route = graaf.kortsteRoute(start.id, doel.id, profiel = profiel)
         if (route == null) {
             geenRoute = true
             return false
@@ -453,6 +458,7 @@ class NavModel(
 
     companion object {
         private const val RECENT_SLEUTEL = "recent"
+        private const val PROFIEL_SLEUTEL = "profiel"
         const val MAX_RECENT = 4
         const val AANKOMST_AFSTAND = 1.5f
         const val AFWIJKING_MAX = 3f

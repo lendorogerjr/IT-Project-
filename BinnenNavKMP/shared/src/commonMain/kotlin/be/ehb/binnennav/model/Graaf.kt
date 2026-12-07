@@ -7,6 +7,16 @@ import kotlin.math.hypot
 enum class KnoopSoort { lokaal, gang, trap, lift }
 
 /**
+ * Wie de route volgt (zelfde profielen als de routecalculator van Simon).
+ * Een rolstoel neemt nooit een trap; een knoop kan beperkt zijn tot bepaalde profielen (bv. enkel leerkrachten).
+ */
+enum class Profiel { leerling, leerkracht, rolstoel;
+    companion object {
+        fun van(naam: String?) = entries.firstOrNull { it.name == naam }
+    }
+}
+
+/**
  * Eén punt van de navigatiegraaf.
  * Coördinaten in meter op het plan: x naar rechts, z naar beneden (bovenaanzicht).
  * [qrNormaal] bestaat enkel als er een QR-code naast deze deur hangt: de richting
@@ -20,7 +30,13 @@ data class Knoop(
     val z: Float,
     val verdieping: Int,
     val qrNormaal: Vec2? = null,
+    /** Wie hier mag komen; null = iedereen. */
+    val toegang: Set<Profiel>? = null,
+    /** Tijdelijk dicht (werken, afgesloten deur): geen enkele route gaat erdoor. */
+    val gesloten: Boolean = false,
 ) {
+    fun mag(profiel: Profiel): Boolean = !gesloten && (toegang == null || profiel in toegang)
+
     val positie: Vec2 get() = Vec2(x, z)
 }
 
@@ -74,9 +90,11 @@ class Graaf(
     /**
      * Kortste route met A*. De heuristiek (rechte lijn op de verdieping van het doel, 0 elders)
      * overschat nooit, dus de route is optimaal.
-     * Met [zonderTrappen] mag de route geen trap gebruiken (enkel lift).
+     * Met [zonderTrappen] (of profiel rolstoel) mag de route geen trap gebruiken (enkel lift).
+     * Knopen waar het [profiel] niet mag komen of die gesloten zijn, worden overgeslagen (het startpunt niet: daar sta je al).
      */
-    fun kortsteRoute(startId: String, doelId: String, zonderTrappen: Boolean = false): List<Knoop>? {
+    fun kortsteRoute(startId: String, doelId: String, zonderTrappen: Boolean = false, profiel: Profiel = Profiel.leerling): List<Knoop>? {
+        val geenTrap = zonderTrappen || profiel == Profiel.rolstoel
         val start = knopen[startId] ?: return null
         val doel = knopen[doelId] ?: return null
         if (startId == doelId) return listOf(start)
@@ -106,7 +124,9 @@ class Graaf(
             open.remove(huidig)
             val gHuidig = g[huidig] ?: Float.POSITIVE_INFINITY
             for (buur in buren[huidig].orEmpty()) {
-                if (zonderTrappen && knopen[buur.id]?.soort == KnoopSoort.trap) continue
+                val k = knopen[buur.id] ?: continue
+                if (geenTrap && k.soort == KnoopSoort.trap) continue
+                if (!k.mag(profiel)) continue
                 val nieuweG = gHuidig + buur.kost
                 if (nieuweG < (g[buur.id] ?: Float.POSITIVE_INFINITY)) {
                     komtVan[buur.id] = huidig

@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import be.ehb.binnennav.model.Graaf
 import be.ehb.binnennav.model.Knoop
 import be.ehb.binnennav.model.KnoopSoort
+import be.ehb.binnennav.model.Profiel
 import be.ehb.binnennav.nav.Afslag
 import be.ehb.binnennav.nav.Instructie
 import be.ehb.binnennav.nav.NavModel
@@ -634,17 +635,15 @@ private fun OverzichtScherm(model: NavModel, s: Scherm.Overzicht, t: Teksten, o:
             }
         }
         Tussen(14.dp)
-        Vak(Color.White, Modifier.clickable { model.zetZonderTrappen(!s.zonderTrappen) }) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(
-                    checked = s.zonderTrappen, onCheckedChange = { model.zetZonderTrappen(it) },
-                    colors = CheckboxDefaults.colors(checkedColor = Donker), modifier = Modifier.size(28.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(o.routeZonderTrappen, color = Inkt, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        // Profiel (zoals in de routecalculator): bepaalt trappen en welke gangen/lokalen mogen. Blijft bewaard.
+        Vak(Color.White) {
+            Etiket(t.profielTitel, Grijs)
+            Tussen(10.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                for (p in Profiel.entries) Chip(t.profielNaam(p), model.profiel == p) { model.zetProfiel(p) }
             }
-            Tussen(6.dp)
-            Uitleg(if (s.zonderTrappen) o.zonderTrappenAan else o.zonderTrappenUit(ov?.gebruiktTrap == true))
+            Tussen(10.dp)
+            Uitleg(t.profielUitleg(model.profiel, ov?.gebruiktTrap == true))
         }
         if (ov != null) {
             // Kaart per verdieping; tabjes enkel als de route over meer verdiepingen loopt.

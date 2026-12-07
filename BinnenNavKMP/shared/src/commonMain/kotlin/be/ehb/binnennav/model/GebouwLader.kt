@@ -24,6 +24,9 @@ private class GebouwBestand(
     @Serializable class KnoopData(
         val id: String, val naam: String, val soort: KnoopSoort,
         val verdieping: Int, val x: Float, val z: Float, val qr: QRData? = null,
+        /** Optioneel: enkel deze profielen ("leerling", "leerkracht", "rolstoel"). Ontbreekt = iedereen. */
+        val toegang: List<String>? = null,
+        val gesloten: Boolean = false,
     )
     @Serializable class VerbindingData(val van: String, val naar: String, val kost: Float? = null)
 }
@@ -58,7 +61,9 @@ object GebouwLader {
                 if (n.lengte < 0.001f) throw GebouwFout("QR-richting van ${k.id} is nul.")
                 n.genormaliseerd()
             }
-            Knoop(k.id, k.naam, k.soort, k.x, k.z, k.verdieping, normaal)
+            // Onbekende profielnamen negeren we (een nieuwer bestand mag profielen toevoegen).
+            val toegang = k.toegang?.mapNotNull { Profiel.van(it) }?.toSet()
+            Knoop(k.id, k.naam, k.soort, k.x, k.z, k.verdieping, normaal, toegang, k.gesloten)
         }
         if (knopen.isEmpty()) throw GebouwFout("Er staan geen punten in de plattegrond.")
         val verbindingen = bestand.verbindingen.map { v ->

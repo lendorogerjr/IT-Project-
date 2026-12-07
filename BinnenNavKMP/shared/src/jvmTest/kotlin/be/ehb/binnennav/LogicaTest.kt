@@ -4,6 +4,7 @@ import be.ehb.binnennav.model.GebouwLader
 import be.ehb.binnennav.model.Graaf
 import be.ehb.binnennav.model.Knoop
 import be.ehb.binnennav.model.KnoopSoort
+import be.ehb.binnennav.model.Profiel
 import be.ehb.binnennav.model.RouteOverzicht
 import be.ehb.binnennav.model.Vec2
 import be.ehb.binnennav.model.Verbinding
@@ -53,6 +54,25 @@ class LogicaTest {
         val g = Graaf(k, v)
         assertEquals(listOf("A", "T0", "T1", "B"), g.kortsteRoute("A", "B")!!.map { it.id })
         assertEquals(listOf("A", "L0", "L1", "B"), g.kortsteRoute("A", "B", zonderTrappen = true)!!.map { it.id })
+        assertEquals(listOf("A", "L0", "L1", "B"), g.kortsteRoute("A", "B", profiel = Profiel.rolstoel)!!.map { it.id })
+    }
+
+    @Test
+    fun profielBepaaltToegang() {
+        // Korte weg via een personeelsgang (P), lange weg via de gewone gang (G).
+        val k = listOf(
+            Knoop("A", "A", KnoopSoort.lokaal, 0f, 0f, 0),
+            Knoop("P", "Personeel", KnoopSoort.gang, 5f, 0f, 0, toegang = setOf(Profiel.leerkracht)),
+            Knoop("G", "Gang", KnoopSoort.gang, 5f, 10f, 0),
+            Knoop("B", "B", KnoopSoort.lokaal, 10f, 0f, 0),
+        )
+        val v = listOf(Verbinding("A", "P"), Verbinding("P", "B"), Verbinding("A", "G"), Verbinding("G", "B"))
+        val g = Graaf(k, v)
+        assertEquals(listOf("A", "P", "B"), g.kortsteRoute("A", "B", profiel = Profiel.leerkracht)!!.map { it.id })
+        assertEquals(listOf("A", "G", "B"), g.kortsteRoute("A", "B", profiel = Profiel.leerling)!!.map { it.id })
+        // Gesloten gang: ook leerkrachten moeten om.
+        val dicht = Graaf(k.map { if (it.id == "P") it.copy(gesloten = true) else it }, v)
+        assertEquals(listOf("A", "G", "B"), dicht.kortsteRoute("A", "B", profiel = Profiel.leerkracht)!!.map { it.id })
     }
 
     @Test

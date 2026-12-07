@@ -1,5 +1,6 @@
 package be.ehb.binnennav.ui
 
+import be.ehb.binnennav.model.Profiel
 import be.ehb.binnennav.nav.Afslag
 
 /** Talen van de app. De code is ook wat we bewaren. */
@@ -63,6 +64,9 @@ interface Teksten {
     val recent: String
     val alle: String
     val wissen: String
+    val profielTitel: String
+    fun profielNaam(p: Profiel): String
+    fun profielUitleg(p: Profiel, routeHeeftTrap: Boolean): String
     fun naarTrap(lift: Boolean, verdieping: String): String
     fun nogMeter(m: Int): String
     val stop: String
@@ -131,6 +135,18 @@ object NL : Teksten {
     override val recent = "Recent"
     override val alle = "Alle"
     override val wissen = "Wissen"
+    override val profielTitel = "Ik ben"
+    override fun profielNaam(p: Profiel) = when (p) {
+        Profiel.leerling -> "Student"
+        Profiel.leerkracht -> "Docent"
+        Profiel.rolstoel -> "Rolstoel"
+    }
+    override fun profielUitleg(p: Profiel, routeHeeftTrap: Boolean) = when {
+        p == Profiel.rolstoel -> "Zonder trappen: je neemt de lift."
+        p == Profiel.leerkracht -> "Ook gangen en lokalen die enkel voor personeel zijn."
+        routeHeeftTrap -> "Deze route bevat een trap."
+        else -> "Gangen en lokalen voor studenten."
+    }
     override fun naarTrap(lift: Boolean, verdieping: String) = (if (lift) "de lift" else "de trap") + " naar $verdieping"
     override fun nogMeter(m: Int) = "Nog $m m"
     override val stop = "Stop"
@@ -199,6 +215,18 @@ object FR : Teksten {
     override val recent = "Récents"
     override val alle = "Tous"
     override val wissen = "Effacer"
+    override val profielTitel = "Je suis"
+    override fun profielNaam(p: Profiel) = when (p) {
+        Profiel.leerling -> "Étudiant"
+        Profiel.leerkracht -> "Enseignant"
+        Profiel.rolstoel -> "Fauteuil roulant"
+    }
+    override fun profielUitleg(p: Profiel, routeHeeftTrap: Boolean) = when {
+        p == Profiel.rolstoel -> "Sans escaliers : tu prends l'ascenseur."
+        p == Profiel.leerkracht -> "Aussi les couloirs et locaux réservés au personnel."
+        routeHeeftTrap -> "Cet itinéraire contient un escalier."
+        else -> "Couloirs et locaux ouverts aux étudiants."
+    }
     override fun naarTrap(lift: Boolean, verdieping: String) = (if (lift) "l'ascenseur" else "l'escalier") + " vers $verdieping"
     override fun nogMeter(m: Int) = "Encore $m m"
     override val stop = "Arrêter"
@@ -267,6 +295,18 @@ object EN : Teksten {
     override val recent = "Recent"
     override val alle = "All"
     override val wissen = "Clear"
+    override val profielTitel = "I am"
+    override fun profielNaam(p: Profiel) = when (p) {
+        Profiel.leerling -> "Student"
+        Profiel.leerkracht -> "Teacher"
+        Profiel.rolstoel -> "Wheelchair"
+    }
+    override fun profielUitleg(p: Profiel, routeHeeftTrap: Boolean) = when {
+        p == Profiel.rolstoel -> "Step-free: you take the lift."
+        p == Profiel.leerkracht -> "Also corridors and rooms for staff only."
+        routeHeeftTrap -> "This route has stairs."
+        else -> "Corridors and rooms open to students."
+    }
     override fun naarTrap(lift: Boolean, verdieping: String) = (if (lift) "the lift" else "the stairs") + " to $verdieping"
     override fun nogMeter(m: Int) = "$m m to go"
     override val stop = "Stop"
