@@ -91,6 +91,21 @@ class RouteVolger(punten: List<Punt3>) {
         return Stand(max(0f, totaal - besteBoog), besteAfstand, instructie(besteBoog))
     }
 
+    /** Afgelegde meters langs dit stuk route (na [werkBij]), voor de grijze lijn op de kaart. */
+    val afgelegd: Float get() = gebruikerBoog
+
+    /**
+     * Hoek (radialen, positief = rechts) tussen je kijkrichting en de route [VOORUIT_KIJKEN] m voor je.
+     * Zo zie je ook als de pijlen buiten beeld liggen naar welke kant je moet draaien. Na [werkBij] oproepen.
+     */
+    fun draaiNaarRoute(camera: Punt3, vooruitX: Float, vooruitZ: Float): Float {
+        val (doel, _, _) = puntOp(kotlin.math.min(gebruikerBoog + VOORUIT_KIJKEN, totaal))
+        val dx = doel.x - camera.x; val dz = doel.z - camera.z
+        if (dx * dx + dz * dz < 0.25f || vooruitX * vooruitX + vooruitZ * vooruitZ < 1e-4f) return 0f
+        // Zelfde afspraak als de bochten: positief kruisproduct = met de klok mee = rechts.
+        return atan2(vooruitX * dz - vooruitZ * dx, vooruitX * dx + vooruitZ * dz)
+    }
+
     /** Is chevron [i] zichtbaar vanaf de camera? Binnen 8 m en nog vóór de gebruiker. */
     fun zichtbaar(i: Int, camera: Punt3): Boolean =
         chevrons[i].positie.vlakAfstand(camera) < ZICHTBARE_AFSTAND && chevronBoog[i] > gebruikerBoog - 0.3f
@@ -121,6 +136,8 @@ class RouteVolger(punten: List<Punt3>) {
     companion object {
         const val ZICHTBARE_AFSTAND = 8f
         const val TUSSENAFSTAND = 0.7f
+        /** Voor de draaipijl: kijk zoveel meter vooruit langs de route. */
+        const val VOORUIT_KIJKEN = 3f
         /** Een tweede bocht binnen zoveel meter na de eerste wordt al samen aangekondigd ("daarna rechtsaf"). */
         const val DAARNA_BINNEN = 12f
         /** Iets boven de vloer zodat de pijlen niet in het vloervlak (of de LiDAR-mesh) flikkeren. */

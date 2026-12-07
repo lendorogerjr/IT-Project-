@@ -212,3 +212,41 @@ class ArKetenTest {
 
     private fun bijna(a: Float, b: Float) = assertTrue(abs(a - b) < 0.01f, "$a ≠ $b")
 }
+
+/** Navigatiehulp: draaipijl als de route buiten beeld is, gelopen deel en volgende bocht op de kaart. */
+class NavigatieHulpTest {
+    @Test
+    fun draaipijlWijstNaarDeRoute() {
+        // Route recht vooruit (-z), camera in het begin.
+        val v = RouteVolger(listOf(Punt3(0f, 0f, 0f), Punt3(0f, 0f, -10f)))
+        val camera = Punt3(0f, 1.4f, 0f)
+        v.werkBij(camera)
+        assertTrue(abs(v.draaiNaarRoute(camera, 0f, -1f)) < 0.05f, "recht vooruit")
+        // Je kijkt naar rechts (+x): de route ligt links van je → negatief.
+        assertTrue(v.draaiNaarRoute(camera, 1f, 0f) < -1.4f, "naar links draaien")
+        assertTrue(v.draaiNaarRoute(camera, -1f, 0f) > 1.4f, "naar rechts draaien")
+        assertTrue(abs(v.draaiNaarRoute(camera, 0f, 1f)) > 3f, "omdraaien")
+    }
+
+    @Test
+    fun gelopenDeelWordtGesplitst() {
+        val lijn = listOf(Vec2(0f, 0f), Vec2(10f, 0f), Vec2(10f, 10f))
+        val (gelopen, rest) = be.ehb.binnennav.ui.splits(lijn, 12f)
+        assertEquals(listOf(Vec2(0f, 0f), Vec2(10f, 0f), Vec2(10f, 2f)), gelopen)
+        assertEquals(listOf(Vec2(10f, 2f), Vec2(10f, 10f)), rest)
+        assertEquals(lijn, be.ehb.binnennav.ui.splits(lijn, 0f).second)
+    }
+
+    @Test
+    fun volgendeBochtSlaatGedaneBochtenOver() {
+        val k = listOf(
+            Knoop("a", "a", KnoopSoort.gang, 0f, 0f, 0),
+            Knoop("b", "b", KnoopSoort.gang, 10f, 0f, 0),
+            Knoop("c", "c", KnoopSoort.gang, 10f, 10f, 0),
+            Knoop("d", "d", KnoopSoort.gang, 20f, 10f, 0),
+        )
+        assertEquals(Vec2(10f, 0f), be.ehb.binnennav.ui.volgendeBocht(k, 0f))
+        assertEquals(Vec2(10f, 10f), be.ehb.binnennav.ui.volgendeBocht(k, 12f))
+        assertEquals(null, be.ehb.binnennav.ui.volgendeBocht(k, 25f))
+    }
+}

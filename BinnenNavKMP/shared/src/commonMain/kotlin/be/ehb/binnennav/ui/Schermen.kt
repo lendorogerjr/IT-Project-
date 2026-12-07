@@ -60,6 +60,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import be.ehb.binnennav.nav.Draai
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -793,6 +795,17 @@ private fun ArNavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp) {
             Tussen(8.dp)
             Surface(shape = Rond, color = Color.Black.copy(alpha = 0.6f)) { Text(t.bewegen, color = Color.White, modifier = Modifier.padding(14.dp)) }
         }
+        // Na een tijd zonder QR-code verschuiven de pijlen: voorstellen om bij een deur te scannen.
+        if (model.herijkAdvies && model.trackingGoed && !model.vanRoute) {
+            Tussen(8.dp)
+            Surface(shape = Rond, color = Vlak.copy(alpha = 0.92f), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Iconen.Deur, null, tint = Donker, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(t.herijkAdvies, color = Inkt, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
         if (model.vanRoute) {
             Tussen(8.dp)
             Tril(Unit, HapticFeedbackType.Reject)
@@ -808,11 +821,32 @@ private fun ArNavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp) {
         var kaartOpen by remember { mutableStateOf(false) }
         val groteKaart = kaartOpen || model.toestelPlat
         Tussen(12.dp)
-        if (!groteKaart) Spacer(Modifier.weight(1f))
+        if (!groteKaart) {
+            // Pijlen buiten beeld: grote draaipijl in het midden van het camerabeeld.
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val d = model.draai
+                if (d != Draai.geen && !model.vanRoute) {
+                    Tril(d, HapticFeedbackType.TextHandleMove)
+                    Column(
+                        Modifier.clip(Rond).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 20.dp, vertical = 14.dp)
+                            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Icon(
+                            when (d) { Draai.links -> Iconen.Links; Draai.rechts -> Iconen.Rechts; else -> Iconen.Rechtdoor },
+                            null, tint = LimoenFel,
+                            modifier = Modifier.size(64.dp).then(if (d == Draai.om) Modifier.rotate(180f) else Modifier),
+                        )
+                        Text(t.draai(d), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
         PlanKaart(
             model.graaf, model.startKnoop?.verdieping ?: doel.verdieping, model.route,
             Modifier.fillMaxWidth().then(if (groteKaart) Modifier.weight(1f) else Modifier.height(170.dp)).clip(Rond).border(1.dp, Rand, Rond),
             positie = model.kaartPositie, richting = model.kaartRichting, volg = !groteKaart,
+            afgelegd = model.afgelegd, knoppen = t.kaartKnoppen,
         )
         Tussen(12.dp)
         Vak(Vlak) {

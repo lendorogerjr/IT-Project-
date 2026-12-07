@@ -40,6 +40,20 @@ import be.ehb.binnennav.model.Plattegrond
 import be.ehb.binnennav.model.PlattegrondLader
 import be.ehb.binnennav.model.Vec2
 import be.ehb.binnennav.resources.Res
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.max
 import kotlin.math.min
 
@@ -97,6 +111,10 @@ fun PlanKaart(
     richting: Vec2? = null,
     /** Meebewegen: [positie] in het midden, ±12 m rond je (voor het kaartje tijdens het navigeren). */
     volg: Boolean = false,
+    /** Meters die je al gelopen hebt langs het routestuk van deze verdieping: dat deel wordt grijs. */
+    afgelegd: Float = 0f,
+    /** Toegankelijke namen voor de kaartknoppen (in de taal van de app). */
+    knoppen: KaartKnoppen? = null,
 ) {
     // Kleuren volgen de weergave (licht of donker).
     val palet = LocalPalet.current
@@ -127,8 +145,15 @@ fun PlanKaart(
     var zoom by remember(verdieping, route) { mutableFloatStateOf(1f) }
     var schuif by remember(verdieping, route) { mutableStateOf(Offset.Zero) }
 
+    // Kaart in de looprichting (zoals een gps) of met het noorden boven; enkel als we je richting kennen.
+    var meedraaien by remember { mutableStateOf(false) }
+    val draait = meedraaien && richting != null && volg
+    val verschoven = zoom != 1f || schuif != Offset.Zero
+    val bocht = remember(stuk, afgelegd) { volgendeBocht(stuk, afgelegd) }
+
+    Box(modifier) {
     Canvas(
-        modifier.clipToBounds().background(Achtergrond).pointerInput(verdieping, route) {
+        Modifier.matchParentSize().clipToBounds().background(Achtergrond).pointerInput(verdieping, route) {
             detectTransformGestures { _, pan, z, _ ->
                 zoom = (zoom * z).coerceIn(0.3f, 12f)
                 schuif += pan
@@ -148,6 +173,9 @@ fun PlanKaart(
         fun scherm(x: Float, z: Float) = Offset(x * k + dx, z * k + dy)
         fun scherm(v: Vec2) = scherm(v.x, v.z)
 
+        // Looprichting naar boven: alles draaien rond het midden (de kijkrichting wijst dan omhoog).
+        val hoek = if (draait && richting != null) -90f - atan2(richting.z, richting.x) * 180f / PI.toFloat() else 0f
+        rotate(hoek, pivot = scherm(kader.center.x, kader.center.y)) {
         // Plattegrond in meter, met één transformatie getekend.
         val haar = 1.dp.toPx() / k
         withTransform({ translate(dx, dy); scale(k, k, pivot = Offset.Zero) }) {
@@ -174,13 +202,26 @@ fun PlanKaart(
         for (i in getekend.ingangen) ingang(scherm(i.x, i.y), Achtergrond, RouteKleur)
 
         if (stuk.size >= 2) {
-            val pad = Path().apply {
-                stuk.forEachIndexed { i, n -> scherm(n.positie).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
+            // Al gelopen = grijs; wat nog komt = lichtgevend (zoals een gps).
+            val (gelopen, rest) = splits(stuk.map { it.positie }, afgelegd)
+            fun pad(punten: List<Vec2>) = Path().apply {
+                punten.forEachIndexed { i, v -> scherm(v).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
             }
-            // Lichtgevende route: brede zachte gloed, dan de lijn zelf.
-            drawPath(pad, DoelKleur.copy(alpha = 0.5f), style = Stroke(18.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-            drawPath(pad, DoelKleur, style = Stroke(10.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-            drawPath(pad, RouteKleur, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            if (gelopen.size >= 2) {
+                drawPath(pad(gelopen), MuurKleur.copy(alpha = 0.7f), style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+            if (rest.size >= 2) {
+                val p = pad(rest)
+                drawPath(p, DoelKleur.copy(alpha = 0.5f), style = Stroke(18.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(p, DoelKleur, style = Stroke(10.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(p, RouteKleur, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+            // Volgende bocht: ring zodat je op het plan ziet waar je moet afslaan.
+            bocht?.let { b ->
+                val c = scherm(b)
+                drawCircle(Achtergrond, 8.dp.toPx(), c)
+                drawCircle(RouteKleur, 8.dp.toPx(), c, style = Stroke(3.dp.toPx()))
+            }
         }
         stuk.firstOrNull()?.let { stip(scherm(it.positie), Achtergrond, RouteKleur) }
         stuk.lastOrNull()?.takeIf { stuk.size > 1 }?.let { eind ->
@@ -202,8 +243,71 @@ fun PlanKaart(
             }
             stip(c, Blauw, Color.White)
         }
+        } // rotate
+    }
+    // Knoppen rechtsonder: terug naar je positie na slepen/zoomen, en noorden boven ↔ looprichting boven.
+    Column(Modifier.align(Alignment.BottomEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (volg && richting != null) {
+            KaartKnop(if (meedraaien) "N" else "↑", knoppen?.draai(meedraaien)) { meedraaien = !meedraaien }
+        }
+        if (verschoven) {
+            KaartKnop("◎", knoppen?.centreer) { zoom = 1f; schuif = Offset.Zero }
+        }
+    }
     }
 }
+
+/** Namen van de kaartknoppen voor VoiceOver/TalkBack. */
+class KaartKnoppen(val centreer: String, val noordenBoven: String, val looprichtingBoven: String) {
+    fun draai(meedraaien: Boolean) = if (meedraaien) noordenBoven else looprichtingBoven
+}
+
+@Composable
+private fun KaartKnop(tekst: String, label: String?, actie: () -> Unit) {
+    val palet = LocalPalet.current
+    Box(
+        Modifier.size(48.dp).shadow(2.dp, CircleShape).clip(CircleShape).background(palet.vlak)
+            .clickable(role = Role.Button, onClick = actie)
+            .semantics { if (label != null) contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(tekst, color = palet.donker, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Splits een lijn op [afstand] meter: het gelopen deel en de rest (beide met het splitspunt). */
+internal fun splits(punten: List<Vec2>, afstand: Float): Pair<List<Vec2>, List<Vec2>> {
+    if (afstand <= 0f) return listOf(punten.first()) to punten
+    var gedaan = 0f
+    for (i in 0 until punten.size - 1) {
+        val a = punten[i]; val b = punten[i + 1]
+        val l = (b - a).lengte
+        if (gedaan + l >= afstand) {
+            val t = if (l > 0f) (afstand - gedaan) / l else 0f
+            val m = Vec2(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t)
+            return (punten.subList(0, i + 1) + m) to (listOf(m) + punten.subList(i + 1, punten.size))
+        }
+        gedaan += l
+    }
+    return punten to listOf(punten.last())
+}
+
+/** Eerste bocht (> 30°) na [afstand] meter langs de route, of null. */
+internal fun volgendeBocht(stuk: List<Knoop>, afstand: Float): Vec2? {
+    var gedaan = 0f
+    for (i in 1 until stuk.size - 1) {
+        val a = stuk[i - 1].positie; val b = stuk[i].positie; val c = stuk[i + 1].positie
+        gedaan += (b - a).lengte
+        if (gedaan < afstand + 0.5f) continue
+        val u = b - a; val v = c - b
+        if (u.lengte < 0.01f || v.lengte < 0.01f) continue
+        if (u.genormaliseerd().dot(v.genormaliseerd()) < BOCHT_COS) return b
+    }
+    return null
+}
+
+/** cos(30°): kleinere hoeken tellen niet als bocht (zelfde drempel als RouteVolger). */
+private const val BOCHT_COS = 0.866f
 
 private fun DrawScope.stip(c: Offset, vul: Color, rand: Color, groot: Boolean = false) {
     val r = (if (groot) 9 else 7).dp.toPx()

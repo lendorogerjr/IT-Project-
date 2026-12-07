@@ -24,6 +24,9 @@ sealed interface Scherm {
     data class Aangekomen(val doel: Knoop) : Scherm
 }
 
+/** Naar waar je moet draaien als de route buiten beeld ligt. */
+enum class Draai { geen, links, rechts, om }
+
 /** Wat de QR-zoeker op dit moment ziet (voor de tekst op het scanscherm). */
 sealed interface ScanStatus {
     data object Zoeken : ScanStatus
@@ -96,6 +99,19 @@ class NavModel(
         private set
     var kaartRichting: Vec2? by mutableStateOf(null)
         private set
+
+    /** Route buiten beeld: draai links, rechts of om (enkel met AR). */
+    var draai: Draai by mutableStateOf(Draai.geen)
+        private set
+    /** Na [HERIJK_NA] m zonder QR-code verschuiven de pijlen merkbaar: vraag om een QR-code bij een deur te scannen. */
+    var herijkAdvies: Boolean by mutableStateOf(false)
+        private set
+    /** Gelopen meters langs het stuk route van deze verdieping (hele halve meters), voor de grijze lijn op de kaart. */
+    var afgelegd: Float by mutableStateOf(0f)
+        private set
+    /** Meters gestapt sinds de laatste QR-code. */
+    private var sindsQr = 0f
+    private var vorigeCamera: Punt3? = null
 
     /** Toestel plat (naar de vloer gericht): dan is de kaart handiger dan de camera. */
     var toestelPlat: Boolean by mutableStateOf(false)
@@ -323,6 +339,12 @@ class NavModel(
         val plat = if (toestelPlat) horizontaal < PLAT_UIT else horizontaal < PLAT_AAN
         if (plat != toestelPlat) toestelPlat = plat
 
+        // Afstand sinds de laatste QR-code: kleine stapjes optellen, sprongen (herijking, tracking) niet.
+        vorigeCamera?.let { v -> camera.vlakAfstand(v).takeIf { it < 1f }?.let { sindsQr += it } }
+        vorigeCamera = camera
+        val advies = sindsQr > HERIJK_NA
+        if (advies != herijkAdvies) herijkAdvies = advies
+
         if (scherm != Scherm.Navigeren) return
         werkKaartBij(camera, vooruitX, vooruitZ)
         val v = volger ?: return
@@ -334,6 +356,17 @@ class NavModel(
                 ar?.zetZichtbaar(i, z)
             }
         }
+        val gelopen = kotlin.math.floor(v.afgelegd * 2f) / 2f
+        if (gelopen != afgelegd) afgelegd = gelopen
+        // Draaipijl met speling, zodat hij niet knippert rond de grens.
+        val hoek = v.draaiNaarRoute(camera, vooruitX, vooruitZ)
+        val graden = kotlin.math.abs(hoek) * 180f / kotlin.math.PI.toFloat()
+        val nieuweDraai = when {
+            graden > 135f -> Draai.om
+            graden > (if (draai == Draai.geen) 60f else 40f) -> if (hoek > 0) Draai.rechts else Draai.links
+            else -> Draai.geen
+        }
+        if (nieuweDraai != draai) draai = nieuweDraai
         val r = (stand.resterend + restNaTussenDoel).toInt()
         if (r != resterend) resterend = r
         if (stand.instructie != instructie) instructie = stand.instructie
@@ -391,6 +424,8 @@ class NavModel(
         if (knoop.qrNormaal == null) return
         uitlijning = PlanUitlijning(knoop, meting, vloerVoor(meting))
         anker = knoop to meting
+        sindsQr = 0f
+        herijkAdvies = false
     }
 
     /**
@@ -450,6 +485,8 @@ class NavModel(
             restNaTussenDoel = 0f
         }
         vanRoute = false
+        draai = Draai.geen
+        afgelegd = 0f
         resterend = graaf.lengte(route).toInt()
         if (stuk.size < 2) {
             // Je staat al bij de trap of lift.
@@ -485,6 +522,8 @@ class NavModel(
         const val MAX_RECENT = 4
         const val AANKOMST_AFSTAND = 1.5f
         const val AFWIJKING_MAX = 3f
+        /** Na zoveel meter zonder QR-code stellen we voor om opnieuw te scannen (AR-drift ±1–2 %). */
+        const val HERIJK_NA = 30f
         /** Kleinere verschillen in vloerhoogte (meter) zijn meetruis, geen nieuwe vloer. */
         const val VLOER_MARGE = 0.08f
         /** Plat vanaf ±63° naar beneden, weer rechtop onder ±50°. */

@@ -36,7 +36,9 @@ AR werkt enkel op een echt toestel, niet in de simulator.
 - **Startpunt**: QR-code naast een deur scannen (of zonder AR het lokaal kiezen).
 - **Bestemming**: zoeken, recente bestemmingen, filter per verdieping.
 - **Route-overzicht**: afstand en looptijd, route per verdieping in genummerde stappen, profiel (trap of lift).
-- **Onderweg**: pijlen op de vloer, instructie met afstand en de bocht erna, voortgang, meebewegend kaartje (groot als je het toestel plat houdt), trillen bij een bocht, hulp als je verdwaalt.
+- **Onderweg**: pijlen op de vloer, instructie met afstand en de bocht erna, voortgang, trillen bij een bocht, hulp als je verdwaalt.
+  Liggen de pijlen buiten beeld, dan zegt een grote pijl naar welke kant je moet draaien. Na 30 m zonder QR-code vraagt de app om er een te scannen (de pijlen verschuiven stilaan).
+- **Kaartje**: beweegt mee (groot als je het toestel plat houdt), het gelopen stuk wordt grijs, een ring toont de volgende bocht; knoppen om terug te centreren en om de kaart in je looprichting te draaien.
 - **Andere verdieping**: trap of lift nemen en daar opnieuw een QR-code scannen.
 - **Profielen**: student neemt de trap, docent mag trap en lift, rolstoel enkel de lift. Knopen in de graaf kunnen `"toegang"` en `"gesloten"` hebben.
 - **Toegankelijkheid**: VoiceOver/TalkBack lezen instructies voor, knoppen van minstens 48 dp.

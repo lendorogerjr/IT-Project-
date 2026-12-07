@@ -75,6 +75,11 @@ interface Teksten {
     val welkomUitleg: String
     val voorkeurenTitel: String
     val gegevensKop: String
+    /** De route ligt buiten beeld: naar welke kant draaien. */
+    fun draai(d: be.ehb.binnennav.nav.Draai): String
+    /** Na een tijd zonder QR-code: opnieuw scannen om de pijlen bij te stellen. */
+    val herijkAdvies: String
+    val kaartKnoppen: be.ehb.binnennav.ui.KaartKnoppen
     val recentWissen: String
     val recentLeeg: String
     val taalKop: String
@@ -171,6 +176,13 @@ object NL : Teksten {
     override val welkomUitleg = "Stel de app in zoals het voor jou past. Je kan dit later altijd wijzigen."
     override val voorkeurenTitel = "Instellingen"
     override val gegevensKop = "Gegevens op dit toestel"
+    override fun draai(d: be.ehb.binnennav.nav.Draai) = when (d) {
+        be.ehb.binnennav.nav.Draai.links -> "Draai naar links"
+        be.ehb.binnennav.nav.Draai.rechts -> "Draai naar rechts"
+        else -> "Draai je om"
+    }
+    override val herijkAdvies = "Scan een QR-code naast een deur om de pijlen bij te stellen"
+    override val kaartKnoppen = KaartKnoppen("Terug naar je positie", "Noorden boven", "Looprichting boven")
     override val recentWissen = "Recente bestemmingen wissen"
     override val recentLeeg = "Geen recente bestemmingen"
     override val taalKop = "Taal"
@@ -271,6 +283,13 @@ object FR : Teksten {
     override val welkomUitleg = "Règle l'app comme tu préfères. Tu pourras toujours changer plus tard."
     override val voorkeurenTitel = "Paramètres"
     override val gegevensKop = "Données sur cet appareil"
+    override fun draai(d: be.ehb.binnennav.nav.Draai) = when (d) {
+        be.ehb.binnennav.nav.Draai.links -> "Tourne à gauche"
+        be.ehb.binnennav.nav.Draai.rechts -> "Tourne à droite"
+        else -> "Fais demi-tour"
+    }
+    override val herijkAdvies = "Scanne un QR code près d'une porte pour réajuster les flèches"
+    override val kaartKnoppen = KaartKnoppen("Revenir à ta position", "Nord en haut", "Direction de marche en haut")
     override val recentWissen = "Effacer les destinations récentes"
     override val recentLeeg = "Aucune destination récente"
     override val taalKop = "Langue"
@@ -371,6 +390,13 @@ object EN : Teksten {
     override val welkomUitleg = "Set up the app the way that suits you. You can always change this later."
     override val voorkeurenTitel = "Settings"
     override val gegevensKop = "Data on this device"
+    override fun draai(d: be.ehb.binnennav.nav.Draai) = when (d) {
+        be.ehb.binnennav.nav.Draai.links -> "Turn left"
+        be.ehb.binnennav.nav.Draai.rechts -> "Turn right"
+        else -> "Turn around"
+    }
+    override val herijkAdvies = "Scan a QR code next to a door to realign the arrows"
+    override val kaartKnoppen = KaartKnoppen("Back to your position", "North up", "Heading up")
     override val recentWissen = "Clear recent destinations"
     override val recentLeeg = "No recent destinations"
     override val taalKop = "Language"
