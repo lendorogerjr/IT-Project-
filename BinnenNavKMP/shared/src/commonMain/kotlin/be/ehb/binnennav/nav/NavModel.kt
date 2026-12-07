@@ -32,6 +32,8 @@ sealed interface ScanStatus {
     data object Zoeken : ScanStatus
     data class Gevonden(val naam: String, val aantal: Int, val nodig: Int) : ScanStatus
     data class TeVer(val naam: String) : ScanStatus
+    /** De code ligt plat: hij moet rechtop aan de muur naast de deur hangen. */
+    data class Plat(val naam: String) : ScanStatus
     data class Onbekend(val code: String) : ScanStatus
 }
 
@@ -113,6 +115,35 @@ class NavModel(
     private var sindsQr = 0f
     private var vorigeCamera: Punt3? = null
 
+    /**
+     * Correctie per QR-code in kwarten (0–3 × 90°), als de muurrichting in het plan niet klopt met de werkelijkheid.
+     * Gekozen op het bevestigscherm en bewaard op het toestel, zodat je ze maar één keer moet instellen.
+     */
+    private fun correctie(id: String): Int = lees(CORRECTIE_SLEUTEL + id)?.toIntOrNull() ?: 0
+
+    /** Kwartdraai van het startpunt op het bevestigscherm (voor de tekst "gedraaid"). */
+    var startCorrectie: Int by mutableStateOf(0)
+        private set
+
+    /** Het plan een kwartslag draaien rond de QR-code van het startpunt (pijl op de kaart klopt niet). */
+    fun draaiStart() {
+        val b = scherm as? Scherm.Bevestigen ?: return
+        val nieuw = (correctie(b.knoop.id) + 1) % 4
+        bewaar(CORRECTIE_SLEUTEL + b.knoop.id, nieuw.toString())
+        startCorrectie = nieuw
+        voorbeeld = b.meting?.let { m -> gecorrigeerd(b.knoop).takeIf { it.qrNormaal != null }?.let { PlanUitlijning(it, m, vloerVoor(m)) } }
+    }
+
+    /** Knoop met de muurrichting na de correctie van de gebruiker. */
+    private fun gecorrigeerd(k: Knoop): Knoop {
+        var n = k.qrNormaal ?: return k
+        repeat(correctie(k.id)) { n = Vec2(-n.z, n.x) }   // 90° met de klok mee op het plan
+        return k.copy(qrNormaal = n)
+    }
+
+    /** Voorlopige uitlijning op het bevestigscherm, om je positie en kijkrichting op de kaart te tonen. */
+    private var voorbeeld: PlanUitlijning? = null
+
     /** Toestel plat (naar de vloer gericht): dan is de kaart handiger dan de camera. */
     var toestelPlat: Boolean by mutableStateOf(false)
         private set
@@ -182,6 +213,15 @@ class NavModel(
         scherm = vorig ?: if (startKnoop == null) Scherm.Scannen else Scherm.Bestemming
     }
 
+    private fun toonBevestigen(knoop: Knoop, meting: StartpuntMeting?) {
+        startCorrectie = correctie(knoop.id)
+        val k = gecorrigeerd(knoop)
+        voorbeeld = if (meting != null && k.qrNormaal != null) PlanUitlijning(k, meting, vloerVoor(meting)) else null
+        kaartPositie = knoop.positie
+        kaartRichting = null
+        scherm = Scherm.Bevestigen(knoop, meting)
+    }
+
     /** "Ja, ik sta hier". */
     fun bevestig() {
         val b = scherm as? Scherm.Bevestigen ?: return
@@ -226,7 +266,7 @@ class NavModel(
         } else null
         bewaardDoel = doel
         hulpOpen = false
-        scherm = Scherm.Bevestigen(knoop, meting)
+        toonBevestigen(knoop, meting)
     }
 
     fun kiesBestemming(doel: Knoop) {
@@ -345,8 +385,12 @@ class NavModel(
         val advies = sindsQr > HERIJK_NA
         if (advies != herijkAdvies) herijkAdvies = advies
 
+        if (scherm is Scherm.Bevestigen) {
+            voorbeeld?.let { werkKaartBij(it, camera, vooruitX, vooruitZ) }
+            return
+        }
         if (scherm != Scherm.Navigeren) return
-        werkKaartBij(camera, vooruitX, vooruitZ)
+        uitlijning?.let { werkKaartBij(it, camera, vooruitX, vooruitZ) }
         val v = volger ?: return
         val stand = v.werkBij(camera)
         for (i in zichtbaar.indices) {
@@ -393,12 +437,16 @@ class NavModel(
         when (scherm) {
             Scherm.Scannen -> {
                 scanStatus = ScanStatus.Zoeken
-                scherm = Scherm.Bevestigen(knoop, meting)
+                toonBevestigen(knoop, meting)
             }
             // Onderweg of na een trap: een QR-code herijkt meteen, zonder vraag.
             Scherm.Navigeren, is Scherm.VerdiepingWissel -> herijk(knoop, meting)
             else -> Unit
         }
+    }
+
+    override fun opQrPlat(knoopId: String) {
+        if (scherm == Scherm.Scannen) scanStatus = ScanStatus.Plat(graaf.knopen[knoopId]?.naam ?: knoopId)
     }
 
     override fun opQrTeVer(knoopId: String) {
@@ -408,8 +456,7 @@ class NavModel(
     // MARK: intern
 
     /** Positie op de kaart bijwerken, maar enkel bij een merkbare verandering (anders hertekent Compose elk beeld). */
-    private fun werkKaartBij(camera: Punt3, vooruitX: Float, vooruitZ: Float) {
-        val u = uitlijning ?: return
+    private fun werkKaartBij(u: PlanUitlijning, camera: Punt3, vooruitX: Float, vooruitZ: Float) {
         val p = u.planPunt(camera)
         val oud = kaartPositie
         if (oud == null || (p - oud).lengte > 0.15f) kaartPositie = p
@@ -422,7 +469,7 @@ class NavModel(
 
     private fun lijnUit(knoop: Knoop, meting: StartpuntMeting) {
         if (knoop.qrNormaal == null) return
-        uitlijning = PlanUitlijning(knoop, meting, vloerVoor(meting))
+        uitlijning = PlanUitlijning(gecorrigeerd(knoop), meting, vloerVoor(meting))
         anker = knoop to meting
         sindsQr = 0f
         herijkAdvies = false
@@ -437,7 +484,7 @@ class NavModel(
         val u = uitlijning ?: return
         val (knoop, meting) = anker ?: return
         if (kotlin.math.abs(vloer - u.vloerHoogte) < VLOER_MARGE) return
-        uitlijning = PlanUitlijning(knoop, meting, vloer)
+        uitlijning = PlanUitlijning(gecorrigeerd(knoop), meting, vloer)
         val d = doel
         if (scherm == Scherm.Navigeren && d != null) tekenRoute(d)
     }
@@ -529,6 +576,7 @@ class NavModel(
         private const val DOCENT_SLEUTEL = "docent"
         private const val ROLSTOEL_SLEUTEL = "rolstoel"
         private const val INGESTELD_SLEUTEL = "ingesteld"
+        private const val CORRECTIE_SLEUTEL = "qrdraai."
         const val MAX_RECENT = 4
         const val AANKOMST_AFSTAND = 1.5f
         const val AFWIJKING_MAX = 3f

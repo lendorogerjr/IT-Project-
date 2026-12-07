@@ -188,6 +188,12 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
         // Nauwkeuriger: het vlak door de 4 hoeken (werkt ook als je schuin staat).
         if hoeken.count == 4 {
             var vlak = simd_cross(hoeken[2] - hoeken[0], hoeken[3] - hoeken[1])
+            // Code ligt plat (tafel, vloer, liggend scherm): de muurrichting is dan onbekend en de pijlen
+            // zouden een willekeurige kant op wijzen. Niet uitlijnen, wel zeggen dat hij rechtop moet.
+            if simd_length(vlak) > 1e-6, abs(simd_normalize(vlak).y) > 0.7 {
+                luisteraar?.opQrPlat(knoopId: id)
+                return
+            }
             vlak.y = 0
             if simd_length(vlak) > 1e-6 {
                 vlak = simd_normalize(vlak)

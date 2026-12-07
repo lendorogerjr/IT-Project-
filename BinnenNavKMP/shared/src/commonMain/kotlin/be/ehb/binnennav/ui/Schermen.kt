@@ -50,6 +50,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -256,9 +257,12 @@ private fun GroteKnop(tekst: String, actief: Boolean = true, actie: () -> Unit) 
 
 /** Kaartje van de plattegrond in een zachtgroen kader, zoals in het ontwerp. */
 @Composable
-private fun KaartVak(model: NavModel, verdieping: Int, route: List<Knoop>, hoogte: Dp, positie: be.ehb.binnennav.model.Vec2? = null) {
+private fun KaartVak(
+    model: NavModel, verdieping: Int, route: List<Knoop>, hoogte: Dp,
+    positie: be.ehb.binnennav.model.Vec2? = null, richting: be.ehb.binnennav.model.Vec2? = null,
+) {
     Box(Modifier.fillMaxWidth().height(hoogte).clip(Rond).background(Zacht).padding(8.dp)) {
-        PlanKaart(model.graaf, verdieping, route, Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)), positie = positie)
+        PlanKaart(model.graaf, verdieping, route, Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)), positie = positie, richting = richting)
         Text(
             model.graaf.naam(verdieping), color = Grijs, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
@@ -468,6 +472,7 @@ private fun ScanScherm(model: NavModel, t: Teksten, o: Ontwerp, taal: Taal, onHa
         ScanStatus.Zoeken -> if (!model.trackingGoed) t.bewegen else t.zoekQr
         is ScanStatus.Gevonden -> t.qrGevonden(s.naam)
         is ScanStatus.TeVer -> t.qrTeVer(s.naam)
+        is ScanStatus.Plat -> t.qrPlat(s.naam)
         is ScanStatus.Onbekend -> t.qrOnbekend(s.code)
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
@@ -492,7 +497,7 @@ private fun ScanScherm(model: NavModel, t: Teksten, o: Ontwerp, taal: Taal, onHa
             val kaderKleur by animateColorAsState(
                 when (scan) {
                     is ScanStatus.Gevonden -> Donker
-                    is ScanStatus.TeVer, is ScanStatus.Onbekend -> Oranje
+                    is ScanStatus.TeVer, is ScanStatus.Onbekend, is ScanStatus.Plat -> Oranje
                     ScanStatus.Zoeken -> LimoenFel
                 }
             )
@@ -613,7 +618,22 @@ private fun BevestigScherm(model: NavModel, knoop: Knoop, t: Teksten, o: Ontwerp
         Tussen(12.dp)
         Uitleg(o.startUitleg)
         Tussen(20.dp)
-        KaartVak(model, knoop.verdieping, listOf(knoop), 170.dp, positie = knoop.positie)
+        // Met AR: je echte positie en kijkrichting volgens de QR-code. Klopt de kegel niet, dan is de muurrichting
+        // van deze code verkeerd: een kwartslag draaien (per code onthouden) lost dat op.
+        val metAr = model.heeftAr && model.kaartRichting != null
+        KaartVak(
+            model, knoop.verdieping, listOf(knoop), if (metAr) 220.dp else 170.dp,
+            positie = model.kaartPositie ?: knoop.positie, richting = model.kaartRichting,
+        )
+        if (metAr) {
+            Tussen(10.dp)
+            Uitleg(t.richtingCheck)
+            Tussen(8.dp)
+            OutlinedButton(onClick = { model.draaiStart() }, shape = KnopVorm, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text("↻  " + t.draaiKaart, color = Donker, fontWeight = FontWeight.SemiBold)
+            }
+            if (model.startCorrectie != 0) Text(t.gedraaid(model.startCorrectie), color = Grijs, fontSize = 13.sp)
+        }
         Tussen()
         Vak(Limoen) {
             Etiket(o.jeStartBij, Inkt)

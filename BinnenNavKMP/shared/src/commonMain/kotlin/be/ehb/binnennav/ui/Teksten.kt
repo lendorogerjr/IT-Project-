@@ -27,6 +27,11 @@ interface Teksten {
     val zoekQr: String
     fun qrGevonden(naam: String): String
     fun qrTeVer(naam: String): String
+    fun qrPlat(naam: String): String
+    /** Bevestigscherm met AR: klopt de pijl op de kaart met waar je kijkt? */
+    val richtingCheck: String
+    val draaiKaart: String
+    fun gedraaid(kwarten: Int): String
     fun qrOnbekend(code: String): String
     val geenQr: String
     val bewegen: String
@@ -121,6 +126,10 @@ object NL : Teksten {
     override val zoekQr = "QR-code zoeken…"
     override fun qrGevonden(naam: String) = "QR-code $naam gevonden. Houd stil…"
     override fun qrTeVer(naam: String) = "QR-code $naam gezien. Kom iets dichterbij."
+    override fun qrPlat(naam: String) = "QR-code $naam ligt plat. Hang hem rechtop aan de muur naast de deur (of hou hem rechtop)."
+    override val richtingCheck = "Kijk naar de kaart: wijst de blauwe kegel dezelfde kant op als jij? Zo niet, draai de kaart tot hij klopt."
+    override val draaiKaart = "Draai de kaart 90°"
+    override fun gedraaid(kwarten: Int) = "Kaart ${kwarten * 90}° gedraaid voor deze code (wordt onthouden)."
     override fun qrOnbekend(code: String) = "QR-code „$code” hoort niet bij dit gebouw."
     override val geenQr = "Geen QR-code? Kies je locatie"
     override val bewegen = "Beweeg je toestel langzaam rond…"
@@ -228,6 +237,10 @@ object FR : Teksten {
     override val zoekQr = "Recherche du QR code…"
     override fun qrGevonden(naam: String) = "QR code $naam trouvé. Ne bouge pas…"
     override fun qrTeVer(naam: String) = "QR code $naam vu. Approche-toi un peu."
+    override fun qrPlat(naam: String) = "Le QR code $naam est à plat. Accroche-le droit au mur à côté de la porte (ou tiens-le droit)."
+    override val richtingCheck = "Regarde le plan : le cône bleu pointe-t-il dans la même direction que toi ? Sinon, tourne le plan jusqu'à ce que ce soit juste."
+    override val draaiKaart = "Tourner le plan de 90°"
+    override fun gedraaid(kwarten: Int) = "Plan tourné de ${kwarten * 90}° pour ce code (mémorisé)."
     override fun qrOnbekend(code: String) = "Le QR code « $code » n'appartient pas à ce bâtiment."
     override val geenQr = "Pas de QR code ? Choisis ta position"
     override val bewegen = "Déplace lentement ton appareil…"
@@ -335,6 +348,10 @@ object EN : Teksten {
     override val zoekQr = "Looking for a QR code…"
     override fun qrGevonden(naam: String) = "QR code $naam found. Hold still…"
     override fun qrTeVer(naam: String) = "QR code $naam seen. Move a bit closer."
+    override fun qrPlat(naam: String) = "QR code $naam is lying flat. Hang it upright on the wall next to the door (or hold it upright)."
+    override val richtingCheck = "Look at the map: does the blue cone point the same way you face? If not, rotate the map until it does."
+    override val draaiKaart = "Rotate map 90°"
+    override fun gedraaid(kwarten: Int) = "Map rotated ${kwarten * 90}° for this code (remembered)."
     override fun qrOnbekend(code: String) = "QR code “$code” doesn't belong to this building."
     override val geenQr = "No QR code? Choose your location"
     override val bewegen = "Move your device around slowly…"

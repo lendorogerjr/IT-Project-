@@ -16,6 +16,9 @@ interface ArLuisteraar {
 
     /** Een QR-code is gelezen, maar de 3D-plaats kon (nog) niet bepaald worden. */
     fun opQrTeVer(knoopId: String)
+
+    /** Een QR-code ligt plat (tafel, vloer): de muurrichting is dan onbekend, dus niet uitlijnen. */
+    fun opQrPlat(knoopId: String) {}
 }
 
 /**

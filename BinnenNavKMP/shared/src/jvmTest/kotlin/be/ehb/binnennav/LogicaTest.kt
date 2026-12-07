@@ -265,3 +265,44 @@ class ZoekTest {
         assertEquals(listOf("A101", "C1010", "B1101"), g.zoekLokalen("101").map { it.naam })
     }
 }
+
+/** Bevestigscherm: kijkrichting op de kaart en de kwartdraai per QR-code (als het plan de muur verkeerd heeft). */
+class RichtingCorrectieTest {
+    @Test
+    fun kwartdraaiWordtToegepastEnOnthouden() {
+        val g = Graaf(
+            listOf(
+                Knoop("A", "A", KnoopSoort.lokaal, 0f, 0f, 0, Vec2(0f, 1f)),
+                Knoop("B", "B", KnoopSoort.lokaal, 10f, 0f, 0),
+            ),
+            listOf(Verbinding("A", "B")),
+        )
+        val opslag = mutableMapOf<String, String>()
+        val ar = object : be.ehb.binnennav.nav.ArBediening {
+            override fun zetLuisteraar(luisteraar: be.ehb.binnennav.nav.ArLuisteraar?) {}
+            override fun toonRoute(chevrons: List<be.ehb.binnennav.nav.Chevron>, doel: Punt3, doelNaam: String) {}
+            override fun zetZichtbaar(index: Int, zichtbaar: Boolean) {}
+            override fun wis() {}
+        }
+        val m = be.ehb.binnennav.nav.NavModel(g, ar, { opslag[it] }, { k, v -> opslag[k] = v })
+        repeat(4) { m.opQr("A", Punt3(0f, 1.4f, 0f), Punt3(0f, 0f, 1f)) }
+        // Weg van de muur kijken (+z in de wereld) = de gang in = +z op het plan.
+        m.opFrame(Punt3(0f, 1.3f, 1f), 0f, 1f, Float.NaN, true)
+        val r = assertNotNull(m.kaartRichting)
+        assertTrue(abs(r.x) < 0.01f && abs(r.z - 1f) < 0.01f, "$r")
+
+        m.draaiStart()
+        assertEquals("1", opslag["qrdraai.A"])
+        m.opFrame(Punt3(0f, 1.3f, 1.1f), 0f, 1f, Float.NaN, true)
+        val r2 = assertNotNull(m.kaartRichting)
+        assertTrue(abs(r2.x + 1f) < 0.01f && abs(r2.z) < 0.01f, "$r2")
+    }
+
+    @Test
+    fun platteCodeLijntNietUit() {
+        val g = Graaf(listOf(Knoop("A", "A", KnoopSoort.lokaal, 0f, 0f, 0, Vec2(0f, 1f))), emptyList())
+        val m = be.ehb.binnennav.nav.NavModel(g, null)
+        m.opQrPlat("A")
+        assertEquals(be.ehb.binnennav.nav.ScanStatus.Plat("A"), m.scanStatus)
+    }
+}
