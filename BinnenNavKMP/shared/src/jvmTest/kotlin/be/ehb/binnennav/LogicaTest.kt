@@ -250,3 +250,18 @@ class NavigatieHulpTest {
         assertEquals(null, be.ehb.binnennav.ui.volgendeBocht(k, 25f))
     }
 }
+
+class ZoekTest {
+    @Test
+    fun nummerZonderGebouwletterKomtEerst() {
+        val g = Graaf(
+            listOf(
+                Knoop("X1101", "B1101", KnoopSoort.lokaal, 0f, 0f, 0),
+                Knoop("X101", "A101", KnoopSoort.lokaal, 1f, 0f, 0),
+                Knoop("X1010", "C1010", KnoopSoort.lokaal, 2f, 0f, 0),
+            ),
+            emptyList(),
+        )
+        assertEquals(listOf("A101", "C1010", "B1101"), g.zoekLokalen("101").map { it.naam })
+    }
+}

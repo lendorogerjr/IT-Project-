@@ -24,6 +24,14 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -170,10 +178,12 @@ private fun Pagina(
     knopActief: Boolean = true,
     link: Pair<String, () -> Unit>? = null,
     scroll: Boolean = true,
+    /** Logo-rij weglaten (bv. als het toetsenbord open is en elke centimeter telt). */
+    compact: Boolean = false,
     inhoud: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize().background(Papier).safeDrawingPadding().padding(horizontal = 24.dp, vertical = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!compact) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("↗", color = Donker, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(6.dp))
             Text("BinnenNav", color = Donker, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -186,7 +196,7 @@ private fun Pagina(
             // Instellingen: taal, student/docent, rolstoel, licht/donker, recente bestemmingen.
             RondeKnop(Icons.Default.Settings, kop.instellingen) { kop.onTaal() }
         }
-        Spacer(Modifier.height(16.dp))
+        if (!compact) Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(48.dp)) {
             if (onTerug != null) {
                 // 48 dp aanraakvlak, het pijltje zelf blijft 28 dp.
@@ -562,9 +572,13 @@ private fun StartlocatieScherm(model: NavModel, t: Teksten, o: Ontwerp, kop: Kop
 
 @Composable
 private fun ZoekVeld(waarde: String, hint: String, wijzig: (String) -> Unit) {
+    val focus = LocalFocusManager.current
     OutlinedTextField(
         value = waarde, onValueChange = wijzig, modifier = Modifier.fillMaxWidth(),
         placeholder = { Text(hint, fontSize = 18.sp) }, singleLine = true, shape = KnopVorm,
+        // "Zoek" op het toetsenbord sluit het toetsenbord: dan zie je de resultaten en de knop.
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
         textStyle = MaterialTheme.typography.titleLarge.copy(color = Inkt),
         leadingIcon = { Icon(Icons.Default.Search, null, tint = Inkt) },
         trailingIcon = { if (waarde.isNotEmpty()) IconButton(onClick = { wijzig("") }) { Icon(Icons.Default.Close, "Wissen") } },
@@ -627,38 +641,49 @@ private fun BestemmingScherm(model: NavModel, t: Teksten, o: Ontwerp, kop: Kop) 
     // Recente bestemmingen enkel als je (nog) niet zoekt of filtert.
     val recent = if (zoek.isEmpty() && verdieping == null) model.recent.filter { it.id != start?.id } else emptyList()
     val doel = gekozen?.takeIf { it in lijst || it in recent } ?: lijst.singleOrNull()
+    // Met het toetsenbord open is er weinig plaats: dan enkel zoekveld, resultaten en de knop.
+    val toetsenbord = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val focus = LocalFocusManager.current
+    val lijstStand = rememberLazyListState()
+    LaunchedEffect(lijstStand.isScrollInProgress) { if (lijstStand.isScrollInProgress) focus.clearFocus() }
     Pagina(
         kop, if (zoek.isEmpty()) o.kBestemming else o.kZoeken, onTerug = { model.opnieuwScannen() },
         knop = (doel?.let { o.routeNaar(it.naam) } ?: o.routeNaar("…")) + "  →" to { doel?.let { model.kiesBestemming(it) } },
         knopActief = doel != null,
-        link = o.hulpNodig to { model.hulpOpen = true },
+        link = if (toetsenbord) null else o.hulpNodig to { model.hulpOpen = true },
         scroll = false,
+        compact = toetsenbord,
     ) {
-        Titel(if (zoek.isEmpty()) t.waarNaartoe else o.kiesLokaal)
-        Tussen(8.dp)
-        start?.let { Uitleg(o.jeVertrektBij(it.naam, model.graaf.plek(it, o))) }
-        Tussen(16.dp)
+        if (!toetsenbord) {
+            Titel(if (zoek.isEmpty()) t.waarNaartoe else o.kiesLokaal)
+            Tussen(8.dp)
+            start?.let { Uitleg(o.jeVertrektBij(it.naam, model.graaf.plek(it, o))) }
+            Tussen(16.dp)
+        }
         ZoekVeld(zoek, t.zoekLokaal.substringBefore(" (")) { zoek = it; gekozen = null }
-        Tussen(10.dp)
-        Uitleg(if (zoek.isEmpty()) o.zoekVoorbeeld else o.spatiesUitleg)
+        if (!toetsenbord) {
+            Tussen(10.dp)
+            Uitleg(if (zoek.isEmpty()) o.zoekVoorbeeld else o.spatiesUitleg)
+        }
         Tussen(12.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
             Chip(t.alle, verdieping == null) { verdieping = null; gekozen = null }
             for (v in verdiepingen) Chip(model.graaf.naam(v), verdieping == v) { verdieping = if (verdieping == v) null else v; gekozen = null }
         }
         Tussen(16.dp)
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Scrollen of een lokaal kiezen sluit het toetsenbord, zodat de knop "Route naar …" zichtbaar wordt.
+        LazyColumn(Modifier.weight(1f), state = lijstStand, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (recent.isNotEmpty()) {
                 item(key = "kop-recent") { Etiket(t.recent.uppercase(), Grijs) }
                 items(recent, key = { "recent-" + it.id }) { k ->
-                    LokaalRij(k.naam, model.graaf.plek(k, o), actief = k == doel) { gekozen = k }
+                    LokaalRij(k.naam, model.graaf.plek(k, o), actief = k == doel) { gekozen = k; focus.clearFocus() }
                 }
                 item(key = "tussen-recent") { Tussen(6.dp) }
             }
             item(key = "kop-lijst") { Etiket(if (zoek.isEmpty() && verdieping == null) o.suggesties else o.gevonden(lijst.size), Grijs) }
             if (lijst.isEmpty()) item { Uitleg(t.geenResultaten) }
             items(lijst.take(80), key = { it.id }) { k ->
-                LokaalRij(k.naam, model.graaf.plek(k, o), actief = k == doel) { gekozen = k }
+                LokaalRij(k.naam, model.graaf.plek(k, o), actief = k == doel) { gekozen = k; focus.clearFocus() }
             }
             item {
                 Vak(Zacht) {

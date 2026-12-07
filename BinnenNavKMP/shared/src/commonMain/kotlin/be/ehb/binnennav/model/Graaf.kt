@@ -174,7 +174,17 @@ class Graaf(
     fun zoekLokalen(tekst: String): List<Knoop> {
         val sleutel = normaliseer(tekst)
         if (sleutel.isEmpty()) return lokalen
-        return lokalen.filter { normaliseer(it.naam).contains(sleutel) || normaliseer(it.id).contains(sleutel) }
+        // Beste eerst: exact ("a101"), dan het nummer zonder gebouwletter ("101" → A101, B101), dan begint ermee, dan de rest.
+        fun rang(k: Knoop): Int {
+            val n = normaliseer(k.naam)
+            return when {
+                n == sleutel -> 0
+                n.trimStart { it.isLetter() } == sleutel -> 1
+                n.startsWith(sleutel) || n.trimStart { it.isLetter() }.startsWith(sleutel) -> 2
+                else -> 3
+            }
+        }
+        return lokalen.filter { normaliseer(it.naam).contains(sleutel) || normaliseer(it.id).contains(sleutel) }.sortedBy(::rang)
     }
 
     companion object {
