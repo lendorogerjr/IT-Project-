@@ -1,6 +1,7 @@
-# Plannen van de school: nooit in deze publieke repo
+# Losse plannen van de school (de PDF van de app staat in BinnenNavKMP/kaart-werk/)
 plannen/
 *.pdf
+!BinnenNavKMP/**/*.pdf
 !data/testgebouw/*.pdf
 !data/kaai/QR_kaai.pdf
 
