@@ -30,11 +30,17 @@ De build-mappen heten `build.nosync/` zodat iCloud ze niet synchroniseert.
 Het officiële plan staat in `kaart-werk/plannen.pdf`; de app tekent zelf de vectorkaart `shared/src/commonMain/composeResources/files/kaart.json`
 die daaruit gemaakt is. Hoe je die opnieuw maakt: zie `KAART_OVERDRACHT.md`.
 
+## Eerste start: voorkeuren
+
+Bij de eerste start kies je taal, student of docent, rolstoel (aan/uit) en weergave (automatisch, licht, donker).
+Later wijzig je dat via de knop bovenaan (NL · FR · EN) of via "Jouw profiel" in het route-overzicht.
+
 ## Profielen en toegang
 
-In het route-overzicht kies je een profiel (Student, Docent, Rolstoel), dezelfde profielen als in de routecalculator
-(branch `editor`). Het profiel blijft bewaard op het toestel.
+Zelfde profielnamen als de routecalculator (branch `editor`): `leerling`, `leerkracht`, `rolstoel`.
 
-- **Rolstoel**: de route neemt nooit een trap, enkel liften.
+- **Student**: trappen, geen lift (de lift is voor personeel en rolstoelgebruikers).
+- **Docent**: trap en lift.
+- **Rolstoel** (student of docent): enkel lift, nooit een trap.
 - **Toegang**: een knoop in `gebouw.json` kan optioneel `"toegang": ["leerkracht"]` hebben (enkel die profielen mogen erdoor)
   en `"gesloten": true` (niemand). Zonder die velden mag iedereen erdoor, dus bestaande bestanden blijven werken.

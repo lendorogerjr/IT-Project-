@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.viewinterop.AndroidView
@@ -28,6 +29,16 @@ class MainActivity : ComponentActivity() {
             bewaarTaal = { voorkeuren.edit { putString("taal", it) } },
             lees = { voorkeuren.getString(it, null) },
             bewaar = { sleutel, waarde -> voorkeuren.edit { putString(sleutel, waarde) } },
+            // Iconen in de status- en navigatiebalk volgen de gekozen weergave.
+            zetDonker = { donker ->
+                val t = android.graphics.Color.TRANSPARENT
+                val stijl = when (donker) {
+                    null -> SystemBarStyle.auto(t, t)
+                    true -> SystemBarStyle.dark(t)
+                    false -> SystemBarStyle.light(t, t)
+                }
+                enableEdgeToEdge(statusBarStyle = stijl, navigationBarStyle = stijl)
+            },
         )
         setContent { App(platform) }
     }

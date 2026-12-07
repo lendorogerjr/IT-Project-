@@ -6,14 +6,26 @@ import kotlin.math.hypot
 /** Soort punt op de plattegrond (zie FORMAAT.md). */
 enum class KnoopSoort { lokaal, gang, trap, lift }
 
-/**
- * Wie de route volgt (zelfde profielen als de routecalculator van Simon).
- * Een rolstoel neemt nooit een trap; een knoop kan beperkt zijn tot bepaalde profielen (bv. enkel leerkrachten).
- */
+/** Profielnamen zoals in de routecalculator van Simon (ook de namen in "toegang" van gebouw.json). */
 enum class Profiel { leerling, leerkracht, rolstoel;
     companion object {
         fun van(naam: String?) = entries.firstOrNull { it.name == naam }
     }
+}
+
+/**
+ * Wie de route volgt, gekozen bij de eerste start.
+ * - Student: trappen, geen lift (op school is de lift voor personeel en rolstoelgebruikers).
+ * - Docent: trap en lift.
+ * - Rolstoel (student of docent): enkel lift, nooit een trap.
+ */
+data class Gebruiker(val docent: Boolean = false, val rolstoel: Boolean = false) {
+    val profielen: Set<Profiel> = buildSet {
+        add(if (docent) Profiel.leerkracht else Profiel.leerling)
+        if (rolstoel) add(Profiel.rolstoel)
+    }
+    val magTrap: Boolean get() = !rolstoel
+    val magLift: Boolean get() = docent || rolstoel
 }
 
 /**
@@ -35,7 +47,7 @@ data class Knoop(
     /** Tijdelijk dicht (werken, afgesloten deur): geen enkele route gaat erdoor. */
     val gesloten: Boolean = false,
 ) {
-    fun mag(profiel: Profiel): Boolean = !gesloten && (toegang == null || profiel in toegang)
+    fun mag(gebruiker: Gebruiker): Boolean = !gesloten && (toegang == null || toegang.any { it in gebruiker.profielen })
 
     val positie: Vec2 get() = Vec2(x, z)
 }
@@ -90,11 +102,13 @@ class Graaf(
     /**
      * Kortste route met A*. De heuristiek (rechte lijn op de verdieping van het doel, 0 elders)
      * overschat nooit, dus de route is optimaal.
-     * Met [zonderTrappen] (of profiel rolstoel) mag de route geen trap gebruiken (enkel lift).
-     * Knopen waar het [profiel] niet mag komen of die gesloten zijn, worden overgeslagen (het startpunt niet: daar sta je al).
+     * Trappen en liften volgen de [gebruiker] (zie [Gebruiker]); [zonderTrappen] verbiedt trappen extra.
+     * Knopen waar de gebruiker niet mag komen of die gesloten zijn, worden overgeslagen (het startpunt niet: daar sta je al).
+     * Zonder gebruiker: iedereen, trap en lift toegelaten (zoals vroeger).
      */
-    fun kortsteRoute(startId: String, doelId: String, zonderTrappen: Boolean = false, profiel: Profiel = Profiel.leerling): List<Knoop>? {
-        val geenTrap = zonderTrappen || profiel == Profiel.rolstoel
+    fun kortsteRoute(startId: String, doelId: String, zonderTrappen: Boolean = false, gebruiker: Gebruiker? = null): List<Knoop>? {
+        val geenTrap = zonderTrappen || gebruiker?.magTrap == false
+        val geenLift = gebruiker?.magLift == false
         val start = knopen[startId] ?: return null
         val doel = knopen[doelId] ?: return null
         if (startId == doelId) return listOf(start)
@@ -126,7 +140,8 @@ class Graaf(
             for (buur in buren[huidig].orEmpty()) {
                 val k = knopen[buur.id] ?: continue
                 if (geenTrap && k.soort == KnoopSoort.trap) continue
-                if (!k.mag(profiel)) continue
+                if (geenLift && k.soort == KnoopSoort.lift) continue
+                if (gebruiker != null && !k.mag(gebruiker)) continue
                 val nieuweG = gHuidig + buur.kost
                 if (nieuweG < (g[buur.id] ?: Float.POSITIVE_INFINITY)) {
                     komtVan[buur.id] = huidig

@@ -6,7 +6,7 @@ import androidx.compose.runtime.setValue
 import be.ehb.binnennav.model.Graaf
 import be.ehb.binnennav.model.Knoop
 import be.ehb.binnennav.model.KnoopSoort
-import be.ehb.binnennav.model.Profiel
+import be.ehb.binnennav.model.Gebruiker
 import be.ehb.binnennav.model.RouteOverzicht
 import be.ehb.binnennav.model.Vec2
 
@@ -124,10 +124,15 @@ class NavModel(
     private var anker: Pair<Knoop, StartpuntMeting>? = null
     private var volger: RouteVolger? = null
     private var zichtbaar = BooleanArray(0)
-    /** Wie de route volgt; bewaard op het toestel. Rolstoel = zonder trappen. */
-    var profiel: Profiel by mutableStateOf(Profiel.van(lees(PROFIEL_SLEUTEL)) ?: Profiel.leerling)
+    /** Wie de route volgt (docent? rolstoel?), gekozen bij de eerste start en bewaard op het toestel. */
+    var gebruiker: Gebruiker by mutableStateOf(
+        Gebruiker(docent = lees(DOCENT_SLEUTEL) == "1", rolstoel = lees(ROLSTOEL_SLEUTEL) == "1")
+    )
         private set
-    private val zonderTrappen: Boolean get() = profiel == Profiel.rolstoel
+    private val zonderTrappen: Boolean get() = gebruiker.rolstoel
+
+    /** Is de app al eens ingesteld? Zo niet, dan eerst het welkomscherm. */
+    val eersteStart: Boolean get() = lees(INGESTELD_SLEUTEL) == null
     private var restNaTussenDoel = 0f
     /** Eerste punt op de verdieping waar de route na de trap/lift verdergaat. */
     private var landing: Knoop? = null
@@ -205,17 +210,27 @@ class NavModel(
     fun kiesBestemming(doel: Knoop) {
         val start = startKnoop ?: return
         this.doel = doel
-        val route = graaf.kortsteRoute(start.id, doel.id, profiel = profiel)
+        val route = graaf.kortsteRoute(start.id, doel.id, gebruiker = gebruiker)
         geenRoute = route == null
         scherm = Scherm.Overzicht(doel, route?.let { RouteOverzicht(it, graaf) }, zonderTrappen)
     }
 
-    /** Profiel kiezen (in het route-overzicht); de route wordt meteen herberekend. */
-    fun zetProfiel(p: Profiel) {
-        profiel = p
-        bewaar(PROFIEL_SLEUTEL, p.name)
-        doel?.let { kiesBestemming(it) }
+    /** Docent/student en rolstoel wijzigen; een open route-overzicht wordt meteen herberekend. */
+    fun zetGebruiker(g: Gebruiker) {
+        gebruiker = g
+        bewaar(DOCENT_SLEUTEL, if (g.docent) "1" else "0")
+        bewaar(ROLSTOEL_SLEUTEL, if (g.rolstoel) "1" else "0")
+        val d = doel
+        if (d != null && scherm is Scherm.Overzicht) kiesBestemming(d)
+        // Achter het voorkeurenscherm: het overzicht waar je naar terugkeert, ook herberekenen.
+        if (d != null && voorTaal is Scherm.Overzicht) {
+            val route = startKnoop?.let { graaf.kortsteRoute(it.id, d.id, gebruiker = g) }
+            voorTaal = Scherm.Overzicht(d, route?.let { RouteOverzicht(it, graaf) }, g.rolstoel)
+        }
     }
+
+    /** Welkomscherm afgerond: niet meer tonen bij de volgende start. */
+    fun ingesteld() = bewaar(INGESTELD_SLEUTEL, "1")
 
     fun terugNaarBestemming() {
         ar?.wis()
@@ -405,7 +420,7 @@ class NavModel(
 
     private fun tekenRoute(doel: Knoop): Boolean {
         val start = startKnoop ?: return false
-        val route = graaf.kortsteRoute(start.id, doel.id, profiel = profiel)
+        val route = graaf.kortsteRoute(start.id, doel.id, gebruiker = gebruiker)
         if (route == null) {
             geenRoute = true
             return false
@@ -458,7 +473,9 @@ class NavModel(
 
     companion object {
         private const val RECENT_SLEUTEL = "recent"
-        private const val PROFIEL_SLEUTEL = "profiel"
+        private const val DOCENT_SLEUTEL = "docent"
+        private const val ROLSTOEL_SLEUTEL = "rolstoel"
+        private const val INGESTELD_SLEUTEL = "ingesteld"
         const val MAX_RECENT = 4
         const val AANKOMST_AFSTAND = 1.5f
         const val AFWIJKING_MAX = 3f

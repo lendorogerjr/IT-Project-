@@ -1,6 +1,6 @@
 package be.ehb.binnennav.ui
 
-import be.ehb.binnennav.model.Profiel
+import be.ehb.binnennav.model.Gebruiker
 import be.ehb.binnennav.nav.Afslag
 
 /** Talen van de app. De code is ook wat we bewaren. */
@@ -65,8 +65,25 @@ interface Teksten {
     val alle: String
     val wissen: String
     val profielTitel: String
-    fun profielNaam(p: Profiel): String
-    fun profielUitleg(p: Profiel, routeHeeftTrap: Boolean): String
+    fun profielNaam(g: Gebruiker): String
+    fun profielUitleg(g: Gebruiker, routeHeeftTrap: Boolean): String
+    val wijzigen: String
+    // Welkom- en voorkeurenscherm
+    val welkomTitel: String
+    val welkomUitleg: String
+    val voorkeurenTitel: String
+    val taalKop: String
+    val wieBenJe: String
+    val student: String
+    val studentUitleg: String
+    val docent: String
+    val docentUitleg: String
+    val rolstoel: String
+    val rolstoelUitleg: String
+    val weergaveKop: String
+    fun weergaveNaam(w: Weergave): String
+    val beginnen: String
+    val klaar: String
     fun naarTrap(lift: Boolean, verdieping: String): String
     fun nogMeter(m: Int): String
     val stop: String
@@ -135,18 +152,34 @@ object NL : Teksten {
     override val recent = "Recent"
     override val alle = "Alle"
     override val wissen = "Wissen"
-    override val profielTitel = "Ik ben"
-    override fun profielNaam(p: Profiel) = when (p) {
-        Profiel.leerling -> "Student"
-        Profiel.leerkracht -> "Docent"
-        Profiel.rolstoel -> "Rolstoel"
+    override val profielTitel = "Jouw profiel"
+    override fun profielNaam(g: Gebruiker) = (if (g.docent) "Docent" else "Student") + (if (g.rolstoel) " · rolstoel" else "")
+    override fun profielUitleg(g: Gebruiker, routeHeeftTrap: Boolean) = when {
+        g.rolstoel -> "Zonder trappen: je neemt de lift."
+        g.docent -> "Je mag de trap en de lift nemen."
+        routeHeeftTrap -> "Deze route bevat een trap. Studenten nemen de trap; de lift is voor personeel en rolstoelgebruikers."
+        else -> "Studenten nemen de trap; de lift is voor personeel en rolstoelgebruikers."
     }
-    override fun profielUitleg(p: Profiel, routeHeeftTrap: Boolean) = when {
-        p == Profiel.rolstoel -> "Zonder trappen: je neemt de lift."
-        p == Profiel.leerkracht -> "Ook gangen en lokalen die enkel voor personeel zijn."
-        routeHeeftTrap -> "Deze route bevat een trap."
-        else -> "Gangen en lokalen voor studenten."
+    override val wijzigen = "Wijzigen"
+    override val welkomTitel = "Welkom bij BinnenNav"
+    override val welkomUitleg = "Stel de app in zoals het voor jou past. Je kan dit later altijd wijzigen."
+    override val voorkeurenTitel = "Voorkeuren"
+    override val taalKop = "Taal"
+    override val wieBenJe = "Wie ben je?"
+    override val student = "Student"
+    override val studentUitleg = "Trappen; de lift is voor personeel."
+    override val docent = "Docent"
+    override val docentUitleg = "Trap en lift."
+    override val rolstoel = "Ik gebruik een rolstoel"
+    override val rolstoelUitleg = "Enkel routes zonder trappen, met de lift."
+    override val weergaveKop = "Weergave"
+    override fun weergaveNaam(w: Weergave) = when (w) {
+        Weergave.systeem -> "Automatisch"
+        Weergave.licht -> "Licht"
+        Weergave.donker -> "Donker"
     }
+    override val beginnen = "Beginnen"
+    override val klaar = "Klaar"
     override fun naarTrap(lift: Boolean, verdieping: String) = (if (lift) "de lift" else "de trap") + " naar $verdieping"
     override fun nogMeter(m: Int) = "Nog $m m"
     override val stop = "Stop"
@@ -215,18 +248,34 @@ object FR : Teksten {
     override val recent = "Récents"
     override val alle = "Tous"
     override val wissen = "Effacer"
-    override val profielTitel = "Je suis"
-    override fun profielNaam(p: Profiel) = when (p) {
-        Profiel.leerling -> "Étudiant"
-        Profiel.leerkracht -> "Enseignant"
-        Profiel.rolstoel -> "Fauteuil roulant"
+    override val profielTitel = "Ton profil"
+    override fun profielNaam(g: Gebruiker) = (if (g.docent) "Enseignant" else "Étudiant") + (if (g.rolstoel) " · fauteuil roulant" else "")
+    override fun profielUitleg(g: Gebruiker, routeHeeftTrap: Boolean) = when {
+        g.rolstoel -> "Sans escaliers : tu prends l'ascenseur."
+        g.docent -> "Tu peux prendre l'escalier et l'ascenseur."
+        routeHeeftTrap -> "Cet itinéraire contient un escalier. Les étudiants prennent l'escalier ; l'ascenseur est réservé au personnel et aux personnes en fauteuil."
+        else -> "Les étudiants prennent l'escalier ; l'ascenseur est réservé au personnel et aux personnes en fauteuil."
     }
-    override fun profielUitleg(p: Profiel, routeHeeftTrap: Boolean) = when {
-        p == Profiel.rolstoel -> "Sans escaliers : tu prends l'ascenseur."
-        p == Profiel.leerkracht -> "Aussi les couloirs et locaux réservés au personnel."
-        routeHeeftTrap -> "Cet itinéraire contient un escalier."
-        else -> "Couloirs et locaux ouverts aux étudiants."
+    override val wijzigen = "Modifier"
+    override val welkomTitel = "Bienvenue sur BinnenNav"
+    override val welkomUitleg = "Règle l'app comme tu préfères. Tu pourras toujours changer plus tard."
+    override val voorkeurenTitel = "Préférences"
+    override val taalKop = "Langue"
+    override val wieBenJe = "Qui es-tu ?"
+    override val student = "Étudiant"
+    override val studentUitleg = "Escaliers ; l'ascenseur est pour le personnel."
+    override val docent = "Enseignant"
+    override val docentUitleg = "Escalier et ascenseur."
+    override val rolstoel = "J'utilise un fauteuil roulant"
+    override val rolstoelUitleg = "Uniquement des itinéraires sans escaliers, avec l'ascenseur."
+    override val weergaveKop = "Affichage"
+    override fun weergaveNaam(w: Weergave) = when (w) {
+        Weergave.systeem -> "Automatique"
+        Weergave.licht -> "Clair"
+        Weergave.donker -> "Sombre"
     }
+    override val beginnen = "Commencer"
+    override val klaar = "Terminé"
     override fun naarTrap(lift: Boolean, verdieping: String) = (if (lift) "l'ascenseur" else "l'escalier") + " vers $verdieping"
     override fun nogMeter(m: Int) = "Encore $m m"
     override val stop = "Arrêter"
@@ -295,18 +344,34 @@ object EN : Teksten {
     override val recent = "Recent"
     override val alle = "All"
     override val wissen = "Clear"
-    override val profielTitel = "I am"
-    override fun profielNaam(p: Profiel) = when (p) {
-        Profiel.leerling -> "Student"
-        Profiel.leerkracht -> "Teacher"
-        Profiel.rolstoel -> "Wheelchair"
+    override val profielTitel = "Your profile"
+    override fun profielNaam(g: Gebruiker) = (if (g.docent) "Teacher" else "Student") + (if (g.rolstoel) " · wheelchair" else "")
+    override fun profielUitleg(g: Gebruiker, routeHeeftTrap: Boolean) = when {
+        g.rolstoel -> "Step-free: you take the lift."
+        g.docent -> "You can take the stairs and the lift."
+        routeHeeftTrap -> "This route has stairs. Students take the stairs; the lift is for staff and wheelchair users."
+        else -> "Students take the stairs; the lift is for staff and wheelchair users."
     }
-    override fun profielUitleg(p: Profiel, routeHeeftTrap: Boolean) = when {
-        p == Profiel.rolstoel -> "Step-free: you take the lift."
-        p == Profiel.leerkracht -> "Also corridors and rooms for staff only."
-        routeHeeftTrap -> "This route has stairs."
-        else -> "Corridors and rooms open to students."
+    override val wijzigen = "Change"
+    override val welkomTitel = "Welcome to BinnenNav"
+    override val welkomUitleg = "Set up the app the way that suits you. You can always change this later."
+    override val voorkeurenTitel = "Settings"
+    override val taalKop = "Language"
+    override val wieBenJe = "Who are you?"
+    override val student = "Student"
+    override val studentUitleg = "Stairs; the lift is for staff."
+    override val docent = "Teacher"
+    override val docentUitleg = "Stairs and lift."
+    override val rolstoel = "I use a wheelchair"
+    override val rolstoelUitleg = "Only step-free routes, using the lift."
+    override val weergaveKop = "Appearance"
+    override fun weergaveNaam(w: Weergave) = when (w) {
+        Weergave.systeem -> "Automatic"
+        Weergave.licht -> "Light"
+        Weergave.donker -> "Dark"
     }
+    override val beginnen = "Get started"
+    override val klaar = "Done"
     override fun naarTrap(lift: Boolean, verdieping: String) = (if (lift) "the lift" else "the stairs") + " to $verdieping"
     override fun nogMeter(m: Int) = "$m m to go"
     override val stop = "Stop"

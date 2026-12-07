@@ -3,6 +3,7 @@ package be.ehb.binnennav
 import be.ehb.binnennav.model.GebouwLader
 import be.ehb.binnennav.model.Graaf
 import be.ehb.binnennav.model.Knoop
+import be.ehb.binnennav.model.Gebruiker
 import be.ehb.binnennav.model.KnoopSoort
 import be.ehb.binnennav.model.Profiel
 import be.ehb.binnennav.model.RouteOverzicht
@@ -54,7 +55,14 @@ class LogicaTest {
         val g = Graaf(k, v)
         assertEquals(listOf("A", "T0", "T1", "B"), g.kortsteRoute("A", "B")!!.map { it.id })
         assertEquals(listOf("A", "L0", "L1", "B"), g.kortsteRoute("A", "B", zonderTrappen = true)!!.map { it.id })
-        assertEquals(listOf("A", "L0", "L1", "B"), g.kortsteRoute("A", "B", profiel = Profiel.rolstoel)!!.map { it.id })
+        assertEquals(listOf("A", "L0", "L1", "B"), g.kortsteRoute("A", "B", gebruiker = Gebruiker(rolstoel = true))!!.map { it.id })
+        // Student: geen lift; docent: mag beide (kortste = trap).
+        assertEquals(listOf("A", "T0", "T1", "B"), g.kortsteRoute("A", "B", gebruiker = Gebruiker())!!.map { it.id })
+        assertEquals(listOf("A", "T0", "T1", "B"), g.kortsteRoute("A", "B", gebruiker = Gebruiker(docent = true))!!.map { it.id })
+        // Zonder trap (trap dicht) geraakt een student niet boven, een docent wel via de lift.
+        val trapDicht = Graaf(k.map { if (it.id == "T0") it.copy(gesloten = true) else it }, v)
+        assertEquals(null, trapDicht.kortsteRoute("A", "B", gebruiker = Gebruiker()))
+        assertEquals(listOf("A", "L0", "L1", "B"), trapDicht.kortsteRoute("A", "B", gebruiker = Gebruiker(docent = true))!!.map { it.id })
     }
 
     @Test
@@ -68,11 +76,11 @@ class LogicaTest {
         )
         val v = listOf(Verbinding("A", "P"), Verbinding("P", "B"), Verbinding("A", "G"), Verbinding("G", "B"))
         val g = Graaf(k, v)
-        assertEquals(listOf("A", "P", "B"), g.kortsteRoute("A", "B", profiel = Profiel.leerkracht)!!.map { it.id })
-        assertEquals(listOf("A", "G", "B"), g.kortsteRoute("A", "B", profiel = Profiel.leerling)!!.map { it.id })
+        assertEquals(listOf("A", "P", "B"), g.kortsteRoute("A", "B", gebruiker = Gebruiker(docent = true))!!.map { it.id })
+        assertEquals(listOf("A", "G", "B"), g.kortsteRoute("A", "B", gebruiker = Gebruiker())!!.map { it.id })
         // Gesloten gang: ook leerkrachten moeten om.
         val dicht = Graaf(k.map { if (it.id == "P") it.copy(gesloten = true) else it }, v)
-        assertEquals(listOf("A", "G", "B"), dicht.kortsteRoute("A", "B", profiel = Profiel.leerkracht)!!.map { it.id })
+        assertEquals(listOf("A", "G", "B"), dicht.kortsteRoute("A", "B", gebruiker = Gebruiker(docent = true))!!.map { it.id })
     }
 
     @Test

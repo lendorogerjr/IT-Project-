@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -48,7 +49,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,46 +77,18 @@ import androidx.compose.ui.unit.sp
 import be.ehb.binnennav.model.Graaf
 import be.ehb.binnennav.model.Knoop
 import be.ehb.binnennav.model.KnoopSoort
-import be.ehb.binnennav.model.Profiel
 import be.ehb.binnennav.nav.Afslag
 import be.ehb.binnennav.nav.Instructie
 import be.ehb.binnennav.nav.NavModel
 import be.ehb.binnennav.nav.ScanStatus
 import be.ehb.binnennav.nav.Scherm
 
-// Palet uit het Figma-ontwerp (BinnenNav).
-internal val Donker = Color(0xFF185446)
-internal val Limoen = Color(0xFFDFFA94)
-internal val Zacht = Color(0xFFEAF0E9)
-internal val Papier = Color(0xFFF7F8F5)
-internal val Inkt = Color(0xFF16302A)
-internal val Grijs = Color(0xFF5E6B65)
-internal val Rand = Color(0xFFDCE3DD)
-internal val Oranje = Color(0xFFE8892B)
-private val Rood = Color(0xFFD64545)
-
-// Namen die de kaart (Kaart.kt) gebruikt.
-internal val Groen = Donker
-internal val GroenDonker = Donker
-internal val GroenLicht = Zacht
-
-private val kleuren = lightColorScheme(
-    primary = Donker,
-    onPrimary = Color.White,
-    primaryContainer = Limoen,
-    onPrimaryContainer = Inkt,
-    secondary = Donker,
-    background = Papier,
-    surface = Color.White,
-    onSurface = Inkt,
-)
-
 private val Rond = RoundedCornerShape(18.dp)
 private val KnopVorm = RoundedCornerShape(14.dp)
 
 @Composable
 fun Laadscherm(fout: String?) {
-    MaterialTheme(colorScheme = kleuren) {
+    MaterialTheme(colorScheme = kleurenSchema(LocalPalet.current)) {
         Box(Modifier.fillMaxSize().background(Papier).safeDrawingPadding(), contentAlignment = Alignment.Center) {
             if (fout == null) CircularProgressIndicator(color = Donker)
             else Text(fout, color = Rood, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center)
@@ -125,18 +99,22 @@ fun Laadscherm(fout: String?) {
 /** Alle schermen. Met AR blijft de camera eronder lopen, zodat de uitlijning geldig blijft. */
 @Composable
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-fun Hoofdscherm(model: NavModel, taal: Taal, camera: @Composable (Modifier) -> Unit, kiesTaal: (Taal) -> Unit) {
+fun Hoofdscherm(
+    model: NavModel, taal: Taal, weergave: Weergave, camera: @Composable (Modifier) -> Unit,
+    kiesTaal: (Taal) -> Unit, kiesWeergave: (Weergave) -> Unit,
+) {
     val t = taal.teksten()
     val o = taal.ontwerp()
     var locatieKeuze by remember { mutableStateOf(false) }
     val kop = Kop(o, onTaal = { model.toonTaalKeuze() })
 
-    MaterialTheme(colorScheme = kleuren) {
+    MaterialTheme(colorScheme = kleurenSchema(LocalPalet.current)) {
         Box(Modifier.fillMaxSize().background(if (model.heeftAr) Color.Black else Papier)) {
             if (model.heeftAr) camera(Modifier.fillMaxSize())
 
             when (val s = model.scherm) {
-                Scherm.Taal -> TaalScherm(o, kop, kies = { kiesTaal(it); model.taalGekozen() }, terug = { model.taalGekozen() })
+                // Scherm.Taal = welkom-/voorkeurenscherm (taal, docent/student, rolstoel, weergave).
+                Scherm.Taal -> VoorkeurenScherm(model, taal, weergave, o, kop, kiesTaal, kiesWeergave)
                 Scherm.Scannen ->
                     if (model.heeftAr) ScanScherm(model, t, o, taal, onHandmatig = { locatieKeuze = true })
                     else StartlocatieScherm(model, t, o, kop, onAnnuleer = null)
@@ -198,7 +176,7 @@ private fun Pagina(
             Text("BinnenNav", color = Donker, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text(
                 "NL · FR · EN", color = Inkt, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White).clickable(role = Role.Button) { kop.onTaal() }
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Vlak).clickable(role = Role.Button) { kop.onTaal() }
                     .heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 16.dp),
             )
         }
@@ -254,7 +232,7 @@ private fun Tussen(hoogte: Dp = 16.dp) = Spacer(Modifier.height(hoogte))
 private fun GroteKnop(tekst: String, actief: Boolean = true, actie: () -> Unit) {
     Button(
         onClick = actie, enabled = actief, modifier = Modifier.fillMaxWidth().height(58.dp), shape = KnopVorm,
-        colors = ButtonDefaults.buttonColors(containerColor = Donker, contentColor = Color.White, disabledContainerColor = Rand, disabledContentColor = Grijs),
+        colors = ButtonDefaults.buttonColors(containerColor = Donker, contentColor = OpDonker, disabledContainerColor = Rand, disabledContentColor = Grijs),
     ) {
         Text(tekst, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
     }
@@ -268,7 +246,7 @@ private fun KaartVak(model: NavModel, verdieping: Int, route: List<Knoop>, hoogt
         Text(
             model.graaf.naam(verdieping), color = Grijs, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
-                .clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.85f)).padding(horizontal = 8.dp, vertical = 4.dp),
+                .clip(RoundedCornerShape(8.dp)).background(Vlak.copy(alpha = 0.85f)).padding(horizontal = 8.dp, vertical = 4.dp),
         )
     }
 }
@@ -348,7 +326,7 @@ private fun RondeKnop(icoon: ImageVector, label: String, actief: Boolean = false
 @Composable
 private fun Chip(tekst: String, actief: Boolean, actie: () -> Unit) {
     Text(
-        tekst, color = if (actief) Color.White else Donker, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+        tekst, color = if (actief) OpDonker else Donker, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
         modifier = Modifier.clip(CircleShape).background(if (actief) Donker else Zacht)
             .selectable(selected = actief, role = Role.Tab) { actie() }
             .heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 16.dp),
@@ -362,29 +340,89 @@ private fun Tril(sleutel: Any?, soort: HapticFeedbackType) {
     LaunchedEffect(sleutel) { haptiek.performHapticFeedback(soort) }
 }
 
-// MARK: - 13 · Taal
+// MARK: - 13 · Welkom / voorkeuren
 
+/**
+ * Bij de eerste start (welkom) en later via de taalknop bovenaan: taal, wie je bent, rolstoel en licht/donker.
+ * Alles wordt meteen toegepast, zodat je het effect ziet terwijl je kiest.
+ */
 @Composable
-private fun TaalScherm(o: Ontwerp, kop: Kop, kies: (Taal) -> Unit, terug: () -> Unit) {
-    Pagina(kop, o.kTaal, onTerug = terug, link = "Terug" to terug) {
-        Titel(Taal.entries.first { it.ontwerp() === o }.teksten().kiesTaal)
+private fun VoorkeurenScherm(
+    model: NavModel, taal: Taal, weergave: Weergave, o: Ontwerp, kop: Kop,
+    kiesTaal: (Taal) -> Unit, kiesWeergave: (Weergave) -> Unit,
+) {
+    val t = taal.teksten()
+    val eerste = model.eersteStart
+    val klaar = {
+        model.ingesteld()
+        model.taalGekozen()
+    }
+    Pagina(
+        kop, if (eerste) t.welkomTitel else t.voorkeurenTitel,
+        onTerug = if (eerste) null else klaar,
+        knop = (if (eerste) "${t.beginnen}  →" else t.klaar) to klaar,
+    ) {
+        Titel(if (eerste) t.welkomTitel else t.voorkeurenTitel)
         Tussen(8.dp)
-        Uitleg(o.andereTalen)
-        Tussen(20.dp)
-        for (taal in Taal.entries) {
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 14.dp).clip(Rond).background(Color.White)
-                    .clickable { kies(taal) }.padding(horizontal = 18.dp, vertical = 22.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("${taal.naam}  →", color = Donker, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+        Uitleg(t.welkomUitleg)
+
+        Tussen(24.dp)
+        Etiket(t.taalKop.uppercase(), Grijs)
+        Tussen(10.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            for (tl in Taal.entries) Chip("${tl.vlag}  ${tl.naam}", tl == taal) { kiesTaal(tl) }
+        }
+
+        Tussen(24.dp)
+        Etiket(t.wieBenJe.uppercase(), Grijs)
+        Tussen(10.dp)
+        val g = model.gebruiker
+        Keuze(t.student, t.studentUitleg, !g.docent) { model.zetGebruiker(g.copy(docent = false)) }
+        Tussen(10.dp)
+        Keuze(t.docent, t.docentUitleg, g.docent) { model.zetGebruiker(g.copy(docent = true)) }
+        Tussen(10.dp)
+        Row(
+            Modifier.fillMaxWidth().clip(Rond).background(if (g.rolstoel) Limoen else Vlak)
+                .toggleable(value = g.rolstoel, role = Role.Switch) { model.zetGebruiker(g.copy(rolstoel = it)) }
+                .padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Iconen.Rolstoel, null, tint = Donker, modifier = Modifier.size(28.dp))
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(t.rolstoel, color = Inkt, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(t.rolstoelUitleg, color = Grijs, fontSize = 14.sp)
             }
+            Switch(
+                checked = g.rolstoel, onCheckedChange = null,
+                colors = SwitchDefaults.colors(checkedTrackColor = Donker, checkedThumbColor = OpDonker),
+            )
         }
-        Vak(Zacht) {
-            Text(o.routeBewaard, color = Inkt, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Tussen(6.dp)
-            Uitleg(o.routeBewaardUitleg)
+
+        Tussen(24.dp)
+        Etiket(t.weergaveKop.uppercase(), Grijs)
+        Tussen(10.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            for (w in Weergave.entries) Chip(t.weergaveNaam(w), w == weergave) { kiesWeergave(w) }
         }
+        Tussen(16.dp)
+    }
+}
+
+/** Grote keuzerij (één van meerdere), zoals de lokaalrijen. */
+@Composable
+private fun Keuze(titel: String, uitleg: String, actief: Boolean, kies: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(Rond).background(if (actief) Limoen else Vlak)
+            .border(2.dp, if (actief) Donker else Rand, Rond)
+            .selectable(selected = actief, role = Role.RadioButton, onClick = kies).padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(titel, color = Inkt, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text(uitleg, color = Grijs, fontSize = 14.sp)
+        }
+        if (actief) Icon(Icons.Default.Check, null, tint = Donker)
     }
 }
 
@@ -399,7 +437,7 @@ private fun ScanScherm(model: NavModel, t: Teksten, o: Ontwerp, taal: Taal, onHa
         is ScanStatus.Onbekend -> t.qrOnbekend(s.code)
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
-        Vak(Color.White) {
+        Vak(Vlak) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("↗ BinnenNav", color = Donker, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text(
@@ -419,7 +457,7 @@ private fun ScanScherm(model: NavModel, t: Teksten, o: Ontwerp, taal: Taal, onHa
                 when (scan) {
                     is ScanStatus.Gevonden -> Donker
                     is ScanStatus.TeVer, is ScanStatus.Onbekend -> Oranje
-                    ScanStatus.Zoeken -> Limoen
+                    ScanStatus.Zoeken -> LimoenFel
                 }
             )
             val voortgang by animateFloatAsState(if (scan is ScanStatus.Gevonden) scan.aantal.toFloat() / scan.nodig else 0f)
@@ -427,7 +465,7 @@ private fun ScanScherm(model: NavModel, t: Teksten, o: Ontwerp, taal: Taal, onHa
             if (voortgang > 0f) {
                 CircularProgressIndicator(
                     progress = { voortgang }, modifier = Modifier.size(72.dp),
-                    color = Limoen, trackColor = Color.White.copy(alpha = 0.3f), strokeWidth = 6.dp,
+                    color = LimoenFel, trackColor = Color.White.copy(alpha = 0.3f), strokeWidth = 6.dp,
                 )
             }
         }
@@ -479,7 +517,7 @@ private fun StartlocatieScherm(model: NavModel, t: Teksten, o: Ontwerp, kop: Kop
                 }
             }
         } else {
-            Vak(Color.White, Modifier.clickable { gekozen = null; zoek = "" }) {
+            Vak(Vlak, Modifier.clickable { gekozen = null; zoek = "" }) {
                 Etiket(o.lokaalcode, Grijs)
                 Tussen(6.dp)
                 Text(k.naam, color = Inkt, fontSize = 32.sp, fontWeight = FontWeight.SemiBold)
@@ -506,14 +544,14 @@ private fun ZoekVeld(waarde: String, hint: String, wijzig: (String) -> Unit) {
         trailingIcon = { if (waarde.isNotEmpty()) IconButton(onClick = { wijzig("") }) { Icon(Icons.Default.Close, "Wissen") } },
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = Donker, unfocusedBorderColor = Donker,
-            focusedContainerColor = Color.White, unfocusedContainerColor = Color.White,
+            focusedContainerColor = Vlak, unfocusedContainerColor = Vlak,
         ),
     )
 }
 
 @Composable
 private fun LokaalRij(naam: String, onder: String, actief: Boolean, extra: String? = null, kies: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(Rond).background(if (actief) Limoen else Color.White).clickable { kies() }.padding(18.dp)) {
+    Column(Modifier.fillMaxWidth().clip(Rond).background(if (actief) Limoen else Vlak).clickable { kies() }.padding(18.dp)) {
         Text(naam, color = Inkt, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
         Tussen(4.dp)
         Text(onder, color = if (actief) Inkt else Grijs, fontSize = 16.sp)
@@ -635,15 +673,20 @@ private fun OverzichtScherm(model: NavModel, s: Scherm.Overzicht, t: Teksten, o:
             }
         }
         Tussen(14.dp)
-        // Profiel (zoals in de routecalculator): bepaalt trappen en welke gangen/lokalen mogen. Blijft bewaard.
-        Vak(Color.White) {
-            Etiket(t.profielTitel, Grijs)
-            Tussen(10.dp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                for (p in Profiel.entries) Chip(t.profielNaam(p), model.profiel == p) { model.zetProfiel(p) }
+        // Profiel (zoals in de routecalculator): bepaalt trap/lift en welke gangen/lokalen mogen. Wijzigen via de voorkeuren.
+        Vak(Vlak, Modifier.clickable(role = Role.Button) { model.toonTaalKeuze() }) {
+            Etiket(t.profielTitel.uppercase(), Grijs)
+            Tussen(6.dp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (model.gebruiker.rolstoel) {
+                    Icon(Iconen.Rolstoel, null, tint = Donker, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(t.profielNaam(model.gebruiker), color = Inkt, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(t.wijzigen, color = Donker, fontWeight = FontWeight.SemiBold)
             }
-            Tussen(10.dp)
-            Uitleg(t.profielUitleg(model.profiel, ov?.gebruiktTrap == true))
+            Tussen(6.dp)
+            Uitleg(t.profielUitleg(model.gebruiker, ov?.gebruiktTrap == true))
         }
         if (ov != null) {
             // Kaart per verdieping; tabjes enkel als de route over meer verdiepingen loopt.
@@ -656,7 +699,7 @@ private fun OverzichtScherm(model: NavModel, s: Scherm.Overzicht, t: Teksten, o:
                         val actief = d.verdieping == gekozenVerdieping
                         Text(
                             "${model.graaf.naam(d.verdieping)} · ${d.meter.toInt()} m",
-                            color = if (actief) Color.White else Donker, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                            color = if (actief) OpDonker else Donker, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                             modifier = Modifier.clip(CircleShape).background(if (actief) Donker else Zacht)
                                 .clickable { gekozenVerdieping = d.verdieping }.padding(horizontal = 14.dp, vertical = 8.dp),
                         )
@@ -737,7 +780,7 @@ private fun ArNavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp) {
             positie = model.kaartPositie, richting = model.kaartRichting, volg = !groteKaart,
         )
         Tussen(12.dp)
-        Vak(Color.White) {
+        Vak(Vlak) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(doel.naam, color = Inkt, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 RondeKnop(Iconen.Kaart, t.kaart, actief = kaartOpen) { kaartOpen = !kaartOpen }
@@ -774,8 +817,8 @@ private fun WisselScherm(model: NavModel, s: Scherm.VerdiepingWissel, o: Ontwerp
                 Spacer(Modifier.width(8.dp))
                 Etiket(if (lift) o.drukOp else o.gaNaar, Limoen)
             }
-            Text(s.naarVerdieping.toString(), color = Color.White, fontSize = 88.sp, fontWeight = FontWeight.SemiBold)
-            Text(naar, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text(s.naarVerdieping.toString(), color = OpDonker, fontSize = 88.sp, fontWeight = FontWeight.SemiBold)
+            Text(naar, color = OpDonker, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         }
         Tussen()
         Vak(Zacht) {
@@ -823,12 +866,12 @@ private fun AangekomenScherm(model: NavModel, doel: Knoop, o: Ontwerp, kop: Kop)
             Tussen(20.dp)
             Text(
                 Taal.entries.first { it.ontwerp() === o }.teksten().aangekomenTitel,
-                color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.SemiBold,
+                color = OpDonker, fontSize = 30.sp, fontWeight = FontWeight.SemiBold,
             )
             Tussen(8.dp)
-            Text(doel.naam, color = Color.White, fontSize = 56.sp, fontWeight = FontWeight.SemiBold)
+            Text(doel.naam, color = OpDonker, fontSize = 56.sp, fontWeight = FontWeight.SemiBold)
             Tussen(8.dp)
-            Text(model.graaf.plek(doel, o), color = Color.White, fontSize = 16.sp)
+            Text(model.graaf.plek(doel, o), color = OpDonker, fontSize = 16.sp)
         }
         Tussen(20.dp)
         Titel(o.welkom(doel.naam), 26)
@@ -862,7 +905,7 @@ private fun HulpScherm(model: NavModel, o: Ontwerp, kop: Kop, onHandmatig: () ->
             Uitleg(o.hulpStap1, Inkt)
         }
         Tussen(14.dp)
-        Vak(Color.White) {
+        Vak(Vlak) {
             Text("2   ${o.hulpStap2Titel}", color = Inkt, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             Tussen(6.dp)
             Uitleg(o.hulpStap2(model.doel?.naam))

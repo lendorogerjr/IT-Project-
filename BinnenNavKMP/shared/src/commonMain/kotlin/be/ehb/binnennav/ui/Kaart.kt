@@ -46,11 +46,6 @@ import kotlin.math.min
 private val Blauw = Color(0xFF2F80ED)
 
 // Lichte kaart in de stijl van het Figma-ontwerp: witte vloer, grijsgroene muren, donkergroene route.
-private val Achtergrond = Color(0xFFFFFFFF)
-private val MuurKleur = Color(0xFFA9B5AE)
-private val TekstKleur = Color(0xFF6B7871)
-private val RouteKleur = Color(0xFF185446)
-private val DoelKleur = Color(0xFFDFFA94)
 
 /** De kaart van alle verdiepingen wordt één keer ingelezen (±0,4 MB). */
 private var plattegrond by mutableStateOf<Plattegrond?>(null)
@@ -103,6 +98,13 @@ fun PlanKaart(
     /** Meebewegen: [positie] in het midden, ±12 m rond je (voor het kaartje tijdens het navigeren). */
     volg: Boolean = false,
 ) {
+    // Kleuren volgen de weergave (licht of donker).
+    val palet = LocalPalet.current
+    val Achtergrond = palet.kaartAchtergrond
+    val MuurKleur = palet.kaartMuur
+    val TekstKleur = palet.kaartTekst
+    val RouteKleur = palet.kaartRoute
+    val DoelKleur = palet.kaartDoel
     LaunchedEffect(Unit) {
         if (plattegrond == null) {
             plattegrond = runCatching { PlattegrondLader.lees(Res.readBytes("files/kaart.json").decodeToString()) }.getOrNull()
@@ -111,7 +113,7 @@ fun PlanKaart(
     val kaart = plattegrond?.verdieping(verdieping)
     val getekend = remember(kaart) { kaart?.let(::Getekend) }
     if (getekend == null) {
-        Box(modifier.background(Achtergrond), contentAlignment = Alignment.Center) { Text(graaf.naam(verdieping), color = Color.Gray) }
+        Box(modifier.background(Achtergrond), contentAlignment = Alignment.Center) { Text(graaf.naam(verdieping), color = TekstKleur) }
         return
     }
     val stuk = route.filter { it.verdieping == verdieping }
@@ -169,7 +171,7 @@ fun PlanKaart(
             val c = scherm(r.label.x, r.label.y)
             drawText(tekst, topLeft = Offset(c.x - tekst.size.width / 2, c.y - tekst.size.height / 2))
         }
-        for (i in getekend.ingangen) ingang(scherm(i.x, i.y))
+        for (i in getekend.ingangen) ingang(scherm(i.x, i.y), Achtergrond, RouteKleur)
 
         if (stuk.size >= 2) {
             val pad = Path().apply {
@@ -210,10 +212,10 @@ private fun DrawScope.stip(c: Offset, vul: Color, rand: Color, groot: Boolean = 
 }
 
 /** Ingang: donkergroen rondje met een pijl naar binnen. */
-private fun DrawScope.ingang(c: Offset) {
+private fun DrawScope.ingang(c: Offset, achtergrond: Color, kleur: Color) {
     val r = 6.dp.toPx()
-    drawCircle(Achtergrond, r + 2.dp.toPx(), c)
-    drawCircle(Groen, r, c)
+    drawCircle(achtergrond, r + 2.dp.toPx(), c)
+    drawCircle(kleur, r, c)
     val s = r * 0.5f
     drawPath(Path().apply { moveTo(c.x - s, c.y - s * 0.6f); lineTo(c.x + s, c.y - s * 0.6f); lineTo(c.x, c.y + s); close() }, Color.White)
 }

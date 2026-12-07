@@ -39,6 +39,13 @@ object Iconen {
     )
     val Deur = lijnIcoon("deur", "M6,21 V4 A1,1 0 0 1 7,3 H17 A1,1 0 0 1 18,4 V21", "M3,21 H21", "M14,12 V12.1")
     val Klok = lijnIcoon("klok", "M3,12 A9,9 0 1 0 21,12 A9,9 0 1 0 3,12", "M12,7 V12 L15,14")
+    val Rolstoel = lijnIcoon(
+        "rolstoel",
+        "M10,2.5 A1.5,1.5 0 1 0 10,5.5 A1.5,1.5 0 1 0 10,2.5",
+        "M10,8 V14 H16 L18,19",
+        "M10,11 H15",
+        "M7,11.5 A5,5 0 1 0 15,17.5",
+    )
     val Vlag = lijnIcoon("vlag", "M5,21 V4", "M5,4 H17 L15,8 L17,12 H5")
 
     fun afslag(a: Afslag) = when (a) {
