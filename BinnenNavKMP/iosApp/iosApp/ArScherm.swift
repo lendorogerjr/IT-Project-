@@ -16,6 +16,18 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
     private var chevrons: [Entity] = []
     /// Bordjes en de naam bij het doel: elk beeld naar de camera gedraaid (leesbaar van overal).
     private var naarCamera: [Entity] = []
+    /// Bochtbordjes in de volgorde van toonBorden, en de doelmarker.
+    private var borden: [Entity] = []
+    private var doelMarker: Entity?
+    /// Wat de gedeelde code wil tonen (niet om een verdere hoek, binnen bereik)…
+    private var chevronAan: [Bool] = []
+    private var bordAan: [Bool] = []
+    private var doelAan = true
+    /// …en wat de LiDAR-diepte verbergt (er staat iets vóór: muur, tafel, persoon).
+    private var chevronVerborgen: [Bool] = []
+    private var bordVerborgen: [Bool] = []
+    private var doelVerborgen = false
+    private var laatsteDiepteTest: TimeInterval = 0
 
     // QR-zoeker: om de 0,2 s één beeld analyseren op een achtergrondthread.
     private var qrBezig = false
@@ -38,11 +50,8 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
     private var laatsteBeeld: [String: TimeInterval] = [:]
 
     private let armMesh = MeshResource.generateBox(size: SIMD3<Float>(0.07, 0.01, 0.32), cornerRadius: 0.005)
-    private let chevronMateriaal: UnlitMaterial = {
-        var m = UnlitMaterial(color: UIColor(red: 0.12, green: 0.56, blue: 0.35, alpha: 1))
-        m.blending = .transparent(opacity: 0.9)
-        return m
-    }()
+    /// Ondoorzichtig: RealityKit verbergt doorzichtige materialen niet achter de LiDAR-mesh (occlusie).
+    private let chevronMateriaal = UnlitMaterial(color: UIColor(red: 0.12, green: 0.56, blue: 0.35, alpha: 1))
 
     // MARK: - IosAr (opgeroepen vanuit Kotlin)
 
@@ -105,9 +114,14 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
             wortel.addChild(e)
             chevrons.append(e)
         }
+        chevronAan = Array(repeating: true, count: chevrons.count)
+        chevronVerborgen = Array(repeating: false, count: chevrons.count)
         let marker = maakDoelMarker(naam: doelNaam)
         marker.position = SIMD3(doel.x, doel.y, doel.z)
         wortel.addChild(marker)
+        doelMarker = marker
+        doelAan = true
+        doelVerborgen = false
     }
 
     func toonBorden(borden: [Bord]) {
@@ -116,7 +130,22 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
             bord.position = SIMD3(b.positie.x, b.positie.y, b.positie.z)
             wortel.addChild(bord)
             naarCamera.append(bord)
+            borden.append(bord)
         }
+        bordAan = Array(repeating: true, count: borden.count)
+        bordVerborgen = Array(repeating: false, count: borden.count)
+    }
+
+    func zetBordZichtbaar(index: Int32, zichtbaar: Bool) {
+        let i = Int(index)
+        guard bordAan.indices.contains(i) else { return }
+        bordAan[i] = zichtbaar
+        borden[i].isEnabled = zichtbaar && !bordVerborgen[i]
+    }
+
+    func zetDoelZichtbaar(zichtbaar: Bool) {
+        doelAan = zichtbaar
+        doelMarker?.isEnabled = zichtbaar && !doelVerborgen
     }
 
     func heeftDiepte() -> Bool { heeftLidar }
@@ -145,13 +174,18 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
     func zetZichtbaar(index: Int32, zichtbaar: Bool) {
         let i = Int(index)
         guard chevrons.indices.contains(i) else { return }
-        chevrons[i].isEnabled = zichtbaar
+        chevronAan[i] = zichtbaar
+        chevrons[i].isEnabled = zichtbaar && !chevronVerborgen[i]
     }
 
     func wis() {
         for kind in Array(wortel.children) { kind.removeFromParent() }
         chevrons = []
         naarCamera = []
+        borden = []
+        doelMarker = nil
+        chevronAan = []; chevronVerborgen = []
+        bordAan = []; bordVerborgen = []
     }
 
     // MARK: - ARSessionDelegate (hoofdthread)
@@ -173,6 +207,46 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
                             vloerY: vloerHoogte(frame, sessie: session), trackingGoed: goed)
         zoekQr(frame, sessie: session, trackingGoed: goed)
         if goed { stuurMuren(frame) }
+        verbergAchterVoorwerpen(frame)
+    }
+
+    // MARK: - Occlusie met de LiDAR-diepte
+
+    /// Om de 0,1 s: staat er volgens de dieptekaart iets vóór een pijl, bordje of het doel (muur, tafel, rugzak,
+    /// persoon)? Dan verbergen. Werkt meteen, ook waar de mesh nog niet gebouwd is; reikt ±5 m ver.
+    /// Zonder LiDAR (geen dieptekaart) blijft alles zoals de gedeelde code het wil.
+    private func verbergAchterVoorwerpen(_ frame: ARFrame) {
+        guard heeftLidar, frame.timestamp - laatsteDiepteTest >= 0.1, let diepte = Diepte(frame) else { return }
+        laatsteDiepteTest = frame.timestamp
+        let camera = frame.camera.transform
+        let naarCamera = camera.inverse
+        let k = frame.camera.intrinsics
+        let b = Float(CVPixelBufferGetWidth(frame.capturedImage)), h = Float(CVPixelBufferGetHeight(frame.capturedImage))
+
+        /// Nieuwe toestand "verborgen" voor een punt; met speling zodat het niet knippert.
+        func verborgen(_ p: SIMD3<Float>, nu: Bool) -> Bool {
+            let c = naarCamera * SIMD4<Float>(p.x, p.y, p.z, 1)
+            let afstand = -c.z
+            guard afstand > 0.2 else { return false }   // achter of vlak bij de camera
+            let u = (k.columns.2.x + k.columns.0.x * c.x / afstand) / b
+            let v = (k.columns.2.y - k.columns.1.y * c.y / afstand) / h
+            guard let d = diepte.afstand(u: u, v: v) else { return nu }   // buiten beeld of geen meting: niets veranderen
+            return nu ? d < afstand - 0.15 : d < afstand - 0.3
+        }
+
+        for i in chevrons.indices where chevronAan[i] || chevronVerborgen[i] {
+            let v = verborgen(chevrons[i].position(relativeTo: nil), nu: chevronVerborgen[i])
+            if v != chevronVerborgen[i] { chevronVerborgen[i] = v; chevrons[i].isEnabled = chevronAan[i] && !v }
+        }
+        for i in borden.indices where bordAan[i] || bordVerborgen[i] {
+            let v = verborgen(borden[i].position(relativeTo: nil), nu: bordVerborgen[i])
+            if v != bordVerborgen[i] { bordVerborgen[i] = v; borden[i].isEnabled = bordAan[i] && !v }
+        }
+        if let marker = doelMarker {
+            // De bol bovenaan de paal: als die achter iets zit, zit de hele marker erachter.
+            let v = verborgen(marker.position(relativeTo: nil) + SIMD3(0, 1.1, 0), nu: doelVerborgen)
+            if v != doelVerborgen { doelVerborgen = v; marker.isEnabled = doelAan && !v }
+        }
     }
 
     // MARK: - Bordjes (ARReferenceImage)
@@ -418,8 +492,7 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
         let limoen = UIColor(red: 0.87, green: 0.98, blue: 0.58, alpha: 1)
 
         // Ring van 1,2 m doorsnede uit 24 korte balkjes, net boven de vloer.
-        var ringMateriaal = UnlitMaterial(color: limoen)
-        ringMateriaal.blending = .transparent(opacity: 0.9)
+        let ringMateriaal = UnlitMaterial(color: limoen)
         let stukjes = 24, straal: Float = 0.6
         let stuk = MeshResource.generateBox(size: [2 * Float.pi * straal / Float(stukjes) + 0.01, 0.01, 0.06])
         for i in 0..<stukjes {
@@ -454,7 +527,7 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
         let grootte = tekstMesh.bounds.extents
         let achtergrond = ModelEntity(
             mesh: .generatePlane(width: grootte.x + 0.16, height: grootte.y + 0.1, cornerRadius: 0.05),
-            materials: [UnlitMaterial(color: UIColor(red: 0.09, green: 0.33, blue: 0.27, alpha: 0.95))]
+            materials: [UnlitMaterial(color: UIColor(red: 0.09, green: 0.33, blue: 0.27, alpha: 1))]
         )
         bord.addChild(achtergrond)
         let tekstEntiteit = ModelEntity(mesh: tekstMesh, materials: [UnlitMaterial(color: .white)])

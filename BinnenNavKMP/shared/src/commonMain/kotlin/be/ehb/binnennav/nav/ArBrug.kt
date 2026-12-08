@@ -80,6 +80,12 @@ interface ArBediening {
 
     fun zetZichtbaar(index: Int, zichtbaar: Boolean)
 
+    /** Bordje [index] (volgorde van [toonBorden]) tonen of verbergen: enkel bochten die je echt kan zien. */
+    fun zetBordZichtbaar(index: Int, zichtbaar: Boolean) {}
+
+    /** Doelmarker (ring, paal, naam) tonen of verbergen: pas als het doel niet meer achter een muur ligt. */
+    fun zetDoelZichtbaar(zichtbaar: Boolean) {}
+
     fun wis()
 
     /** Foto's van bordjes om te herkennen (zie [BeeldAnker]). Standaard niets. */

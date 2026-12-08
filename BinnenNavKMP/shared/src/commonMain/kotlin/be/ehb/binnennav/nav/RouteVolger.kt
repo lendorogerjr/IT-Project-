@@ -88,8 +88,32 @@ class RouteVolger(punten: List<Punt3>) {
             }
         }
         gebruikerBoog = besteBoog
+        zichtGrens = berekenZichtGrens()
         return Stand(max(0f, totaal - besteBoog), besteAfstand, instructie(besteBoog))
     }
+
+    /**
+     * Tot hoever langs de route (boog) je in werkelijkheid kan kijken: in een gang tot net om de volgende bocht.
+     * Daarachter staan muren; pijlen en bordjes daar zou je "door de muur" zien. Vlak bij de bocht (of net
+     * erdoor) schuift de grens door naar de bocht daarna.
+     */
+    private var zichtGrens = Float.MAX_VALUE
+
+    private fun berekenZichtGrens(): Float {
+        val komend = bochten.map { it.first }.filter { it > gebruikerBoog - NA_BOCHT }
+        val eerste = komend.firstOrNull() ?: return totaal + 1f
+        if (eerste - gebruikerBoog > BIJNA_BOCHT) return eerste + NA_BOCHT
+        return (komend.getOrNull(1) ?: return totaal + 1f) + NA_BOCHT
+    }
+
+    /** Bordje [j] (zelfde volgorde als [bochtPunten]) tonen? Enkel de bocht(en) die je vanaf hier kan zien. */
+    fun bordZichtbaar(j: Int, camera: Punt3): Boolean {
+        val boog = bochten[j].first
+        return boog > gebruikerBoog - 1f && boog <= zichtGrens && puntOp(boog).first.vlakAfstand(camera) < BORD_AFSTAND
+    }
+
+    /** Doel (paal, ring, naam) tonen? Pas als het op het stuk ligt dat je kan zien. */
+    fun doelZichtbaar(camera: Punt3): Boolean = totaal <= zichtGrens && p.last().vlakAfstand(camera) < DOEL_AFSTAND
 
     /** Plaats (op de vloer) en richting van elke bocht, voor de bordjes in AR. */
     val bochtPunten: List<Pair<Punt3, Afslag>> get() = bochten.map { (boog, afslag) -> puntOp(boog).first to afslag }
@@ -114,7 +138,8 @@ class RouteVolger(punten: List<Punt3>) {
      * Verder dan 8 m tonen we nooit: een kleine richtingsfout wordt daar al een halve meter.
      */
     fun zichtbaar(i: Int, camera: Punt3, bereik: Float = ZICHTBARE_AFSTAND): Boolean =
-        chevrons[i].positie.vlakAfstand(camera) < kotlin.math.min(bereik, ZICHTBARE_AFSTAND) && chevronBoog[i] > gebruikerBoog - 0.3f
+        chevrons[i].positie.vlakAfstand(camera) < kotlin.math.min(bereik, ZICHTBARE_AFSTAND) &&
+            chevronBoog[i] > gebruikerBoog - 0.3f && chevronBoog[i] <= zichtGrens
 
     /** Instructie vanaf een plaats op de route (ook zonder AR bruikbaar, met boog 0). */
     fun instructie(boog: Float): Instructie {
@@ -141,6 +166,12 @@ class RouteVolger(punten: List<Punt3>) {
 
     companion object {
         const val ZICHTBARE_AFSTAND = 8f
+        /** Na een bocht tonen we nog zoveel meter (de pijl die de hoek om wijst). */
+        const val NA_BOCHT = 1f
+        /** Binnen zoveel meter voor de bocht kijk je al om de hoek: het volgende stuk wordt zichtbaar. */
+        const val BIJNA_BOCHT = 3f
+        const val BORD_AFSTAND = 20f
+        const val DOEL_AFSTAND = 30f
         const val TUSSENAFSTAND = 0.7f
         /** Voor de draaipijl: kijk zoveel meter vooruit langs de route. */
         const val VOORUIT_KIJKEN = 3f

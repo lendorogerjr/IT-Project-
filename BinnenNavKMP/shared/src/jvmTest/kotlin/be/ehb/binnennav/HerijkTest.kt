@@ -200,4 +200,22 @@ class HerijkTest {
         assertTrue(zichtbaar(20f) == zichtbaar(8f))
         assertTrue(zichtbaar(4f) < zichtbaar(8f))
     }
+
+    @Test
+    fun nietsTonenOmDeHoek() {
+        // Gang 5 m rechtdoor, dan linksaf 6 m: wat om de hoek ligt, zit achter de muur.
+        val v = RouteVolger(listOf(Punt3(0f, 0f, 0f), Punt3(5f, 0f, 0f), Punt3(5f, 0f, -6f)))
+        val begin = Punt3(0f, 1.4f, 0f)
+        v.werkBij(begin)
+        val omDeHoek = v.chevrons.indices.filter { v.chevrons[it].positie.z < -1.2f }
+        assertTrue(omDeHoek.isNotEmpty())
+        assertTrue(omDeHoek.none { v.zichtbaar(it, begin) })
+        assertTrue(v.bordZichtbaar(0, begin))
+        assertTrue(!v.doelZichtbaar(begin))
+        // Vlak bij de bocht kijk je om de hoek: alles zichtbaar, ook het doel.
+        val bijBocht = Punt3(3f, 1.4f, 0f)
+        v.werkBij(bijBocht)
+        assertTrue(omDeHoek.any { v.zichtbaar(it, bijBocht) })
+        assertTrue(v.doelZichtbaar(bijBocht))
+    }
 }

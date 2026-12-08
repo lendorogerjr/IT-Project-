@@ -86,6 +86,9 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
     /** Bordjes (bochten + naam bij het doel): plaats en tekst. Nieuwe versie = textures opnieuw maken op de GL-thread. */
     private var borden: List<Pair<Punt3, String>> = emptyList()
     private var bordenVersie = 0
+    /** Welke bochtbordjes en of het doel getoond worden (de gedeelde code verbergt wat achter een muur ligt). */
+    private var bordAan = BooleanArray(0)
+    private var doelAan = true
 
     // QR-zoeker
     private val scanner = BarcodeScanning.getClient(
@@ -132,6 +135,8 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
         this.chevrons = chevrons
         this.zichtbaar = BooleanArray(chevrons.size) { true }
         this.doel = doel
+        this.doelAan = true
+        this.bordAan = BooleanArray(0)
         // Naam boven het paaltje bij het doel, zoals op de iPhone.
         this.borden = listOf(Punt3(doel.x, doel.y + NAAM_HOOGTE, doel.z) to doelNaam)
         bordenVersie++
@@ -139,8 +144,15 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
 
     override fun toonBorden(borden: List<Bord>): Unit = synchronized(slot) {
         this.borden = this.borden + borden.map { it.positie to it.tekst }
+        this.bordAan = BooleanArray(borden.size) { true }
         bordenVersie++
     }
+
+    override fun zetBordZichtbaar(index: Int, zichtbaar: Boolean) = synchronized(slot) {
+        if (index in bordAan.indices) bordAan[index] = zichtbaar
+    }
+
+    override fun zetDoelZichtbaar(zichtbaar: Boolean) = synchronized(slot) { doelAan = zichtbaar }
 
     override fun zetBeeldAnkers(ankers: List<BeeldAnker>) {
         nieuweAnkers = ankers
@@ -325,7 +337,8 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
     }
 
     private fun tekenRoute(camera: Punt3) {
-        val (lijst, aan, paal) = synchronized(slot) { Triple(chevrons, zichtbaar.copyOf(), doel) }
+        val (lijst, aan, paal) = synchronized(slot) { Triple(chevrons, zichtbaar.copyOf(), doel?.takeIf { doelAan }) }
+        val (bordenAan, doelNaamAan) = synchronized(slot) { bordAan.copyOf() to doelAan }
         werkBordenBij()
         if (lijst.isEmpty() && paal == null && bordTexturen.isEmpty()) return
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
@@ -359,7 +372,7 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
             teken(ringMesh, paal, 0f)
         }
         GLES20.glDisableVertexAttribArray(pos)
-        tekenBorden(camera)
+        tekenBorden(camera, bordenAan, doelNaamAan)
         GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
     }
@@ -388,7 +401,7 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
     }
 
     /** Bordjes altijd met hun voorkant naar de camera gedraaid (enkel rond de verticale as), net als op iOS. */
-    private fun tekenBorden(camera: Punt3) {
+    private fun tekenBorden(camera: Punt3, bordenAan: BooleanArray, doelNaamAan: Boolean) {
         if (bordTexturen.isEmpty()) return
         // Android-bitmaps hebben voorvermenigvuldigde alfa.
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
@@ -404,7 +417,10 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
         GLES20.glEnableVertexAttribArray(pos)
         GLES20.glEnableVertexAttribArray(tex)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        for (b in bordTexturen) {
+        for ((k, b) in bordTexturen.withIndex()) {
+            // Eerste = naam bij het doel, daarna de bochten in volgorde.
+            val aan = if (k == 0) doelNaamAan else bordenAan.getOrElse(k - 1) { true }
+            if (!aan) continue
             val hoek = atan2(camera.x - b.positie.x, camera.z - b.positie.z)
             zetMvp(b.positie, hoek, b.breedte, b.hoogte)
             GLES20.glUniformMatrix4fv(mvpLoc, 1, false, mvp, 0)

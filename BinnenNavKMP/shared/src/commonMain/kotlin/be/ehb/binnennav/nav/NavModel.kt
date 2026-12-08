@@ -214,6 +214,8 @@ class NavModel(
     private var anker: Pair<Knoop, StartpuntMeting>? = null
     private var volger: RouteVolger? = null
     private var zichtbaar = BooleanArray(0)
+    private var bordAan = BooleanArray(0)
+    private var doelAan = true
     /** Wie de route volgt (docent? rolstoel?), gekozen bij de eerste start en bewaard op het toestel. */
     var gebruiker: Gebruiker by mutableStateOf(
         Gebruiker(docent = lees(DOCENT_SLEUTEL) == "1", rolstoel = lees(ROLSTOEL_SLEUTEL) == "1")
@@ -479,6 +481,21 @@ class NavModel(
             if (z != zichtbaar[i]) {
                 zichtbaar[i] = z
                 ar?.zetZichtbaar(i, z)
+            }
+        }
+        // Bordjes en doel enkel als ze niet achter een muur (om een verdere bocht) liggen.
+        for (j in bordAan.indices) {
+            val z = v.bordZichtbaar(j, camera)
+            if (z != bordAan[j]) {
+                bordAan[j] = z
+                ar?.zetBordZichtbaar(j, z)
+            }
+        }
+        if (ar != null && uitlijning != null) {
+            val z = v.doelZichtbaar(camera)
+            if (z != doelAan) {
+                doelAan = z
+                ar.zetDoelZichtbaar(z)
             }
         }
         val gelopen = kotlin.math.floor(v.afgelegd * 2f) / 2f
@@ -816,6 +833,8 @@ class NavModel(
         instructie = v.instructie(0f)
         if (u != null && ar != null) {
             zichtbaar = BooleanArray(v.chevrons.size) { true }
+            bordAan = BooleanArray(v.bochtPunten.size) { true }
+            doelAan = true
             val tussen = tussenDoel
             val label = if (tussen != null) {
                 (if (tussen.soort == KnoopSoort.lift) "Lift" else "Trap") + " → " + graaf.naam(volgendeVerdieping ?: 0)
@@ -833,6 +852,7 @@ class NavModel(
             })
         } else {
             zichtbaar = BooleanArray(0)
+            bordAan = BooleanArray(0)
         }
         return true
     }
