@@ -57,8 +57,8 @@ fun App(platform: Platform) {
         try {
             val graaf = GebouwLader.lees(Res.readBytes("files/gebouw.json").decodeToString())
             model = NavModel(graaf, platform.ar, platform.lees, platform.bewaar).also {
-                // Eerste keer: welkomscherm (taal, student/docent, rolstoel, weergave).
-                if (it.eersteStart) it.toonTaalKeuze()
+                // Eerste keer: eerst de taal, dan het profiel (zoals in Figma, schermen 13 en 14).
+                if (it.eersteStart) it.toonTaalKiezen()
             }
         } catch (e: Exception) {
             fout = e.message ?: e.toString()

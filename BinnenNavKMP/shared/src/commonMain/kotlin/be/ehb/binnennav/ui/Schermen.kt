@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import be.ehb.binnennav.model.RouteOverzicht
+import be.ehb.binnennav.model.Gebruiker
 import be.ehb.binnennav.model.Graaf
 import be.ehb.binnennav.model.Knoop
 import be.ehb.binnennav.model.KnoopSoort
@@ -119,7 +120,7 @@ fun Hoofdscherm(
     val t = taal.teksten()
     val o = taal.ontwerp()
     var locatieKeuze by remember { mutableStateOf(false) }
-    val kop = Kop(o, t.voorkeurenTitel, onTaal = { model.toonTaalKeuze() })
+    val kop = Kop(o, t.voorkeurenTitel, onTaal = { model.toonTaalKiezen() }, onInstellingen = { model.toonTaalKeuze() })
 
     MaterialTheme(colorScheme = kleurenSchema(LocalPalet.current)) {
         Box(Modifier.fillMaxSize().background(if (model.heeftAr) Color.Black else Papier)) {
@@ -128,6 +129,8 @@ fun Hoofdscherm(
             when (val s = model.scherm) {
                 // Scherm.Taal = welkom-/voorkeurenscherm (taal, docent/student, rolstoel, weergave).
                 Scherm.Taal -> VoorkeurenScherm(model, taal, weergave, o, kop, kiesTaal, kiesWeergave)
+                Scherm.TaalKiezen -> TaalScherm(model, taal, o, kop, kiesTaal)
+                Scherm.Profiel -> ProfielScherm(model, t, o, kop)
                 Scherm.Scannen ->
                     if (model.heeftAr) ScanScherm(model, t, o, taal, onHandmatig = { locatieKeuze = true })
                     else StartlocatieScherm(model, t, o, kop, onAnnuleer = null)
@@ -145,11 +148,13 @@ fun Hoofdscherm(
             if (locatieKeuze) StartlocatieScherm(model, t, o, kop, onAnnuleer = { locatieKeuze = false })
 
             // Terugknop: eerst wat erbovenop ligt sluiten, dan één scherm terug; op het startscherm sluit de app.
-            val kanTerug = locatieKeuze || model.hulpOpen || model.scherm != Scherm.Scannen
+            val eersteTaal = model.scherm == Scherm.TaalKiezen && model.eersteStart
+            val kanTerug = locatieKeuze || model.hulpOpen || (model.scherm != Scherm.Scannen && !eersteTaal)
             BackHandler(enabled = kanTerug) {
                 when {
                     locatieKeuze -> locatieKeuze = false
-                    model.scherm == Scherm.Taal -> model.taalGekozen()
+                    model.scherm == Scherm.Taal || model.scherm == Scherm.TaalKiezen -> model.taalGekozen()
+                    model.scherm == Scherm.Profiel -> model.toonTaalKiezen()
                     else -> model.terug()
                 }
             }
@@ -160,7 +165,7 @@ fun Hoofdscherm(
 // MARK: - Gedeelde opbouw
 
 /** Wat elk scherm bovenaan toont: logo, talen en kruimelpad. */
-private class Kop(val o: Ontwerp, val instellingen: String, val onTaal: () -> Unit)
+private class Kop(val o: Ontwerp, val instellingen: String, val onTaal: () -> Unit, val onInstellingen: () -> Unit)
 
 private fun Graaf.plek(k: Knoop, o: Ontwerp): String {
     val blok = k.naam.firstOrNull()?.takeIf { it.isLetter() }?.uppercaseChar()
@@ -196,7 +201,7 @@ private fun Pagina(
             )
             Spacer(Modifier.width(8.dp))
             // Instellingen: taal, student/docent, rolstoel, licht/donker, recente bestemmingen.
-            RondeKnop(Icons.Default.Settings, kop.instellingen) { kop.onTaal() }
+            RondeKnop(Icons.Default.Settings, kop.instellingen) { kop.onInstellingen() }
         }
         if (!compact) Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(48.dp)) {
@@ -453,6 +458,82 @@ private fun VoorkeurenScherm(
     }
 }
 
+// MARK: - 13 · Taal kiezen
+
+@Composable
+private fun TaalScherm(model: NavModel, taal: Taal, o: Ontwerp, kop: Kop, kiesTaal: (Taal) -> Unit) {
+    val eerste = model.eersteStart
+    val terug: (() -> Unit)? = if (eerste) null else ({ model.taalGekozen() })
+    Pagina(kop, o.kTaal, onTerug = terug, link = terug?.let { o.terug to it }) {
+        Titel(o.kiesTaal)
+        Tussen(12.dp)
+        Uitleg(o.andereTalen)
+        Tussen(20.dp)
+        for (tl in Taal.entries) {
+            PijlKeuze("${tl.vlag}  ${tl.naam}", null, tl == taal) {
+                kiesTaal(tl)
+                if (eerste) model.toonProfiel() else model.taalGekozen()
+            }
+            Tussen(12.dp)
+        }
+        if (!eerste) {
+            Tussen(8.dp)
+            Vak(Vlak) {
+                Text(o.routeBewaard, color = Inkt, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Tussen(4.dp)
+                Uitleg(o.routeBewaardUitleg)
+            }
+        }
+    }
+}
+
+// MARK: - 14 · Profiel kiezen
+
+@Composable
+private fun ProfielScherm(model: NavModel, t: Teksten, o: Ontwerp, kop: Kop) {
+    val g = model.gebruiker
+    Pagina(kop, o.kProfiel, onTerug = { model.toonTaalKiezen() }, link = o.terug to { model.toonTaalKiezen() }) {
+        Titel(t.wieBenJe)
+        Tussen(12.dp)
+        Uitleg(o.profielUitleg)
+        Tussen(20.dp)
+        PijlKeuze(t.student, t.studentUitleg, !g.docent && !g.rolstoel) { model.profielGekozen(Gebruiker(docent = false, rolstoel = false)) }
+        Tussen(12.dp)
+        PijlKeuze(t.docent, t.docentUitleg, g.docent && !g.rolstoel) { model.profielGekozen(Gebruiker(docent = true, rolstoel = false)) }
+        Tussen(12.dp)
+        PijlKeuze(o.rolstoelgebruiker, t.rolstoelUitleg, g.rolstoel, Iconen.Rolstoel) {
+            model.profielGekozen(Gebruiker(docent = false, rolstoel = true))
+        }
+        Tussen(20.dp)
+        Vak(Vlak) {
+            Text(o.laterWijzigen, color = Inkt, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Tussen(4.dp)
+            Uitleg(o.laterWijzigenUitleg)
+        }
+    }
+}
+
+/** Grote rij met pijl: één tik kiest en gaat meteen verder (schermen 13 en 14). */
+@Composable
+private fun PijlKeuze(titel: String, uitleg: String?, actief: Boolean, icoon: ImageVector? = null, kies: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(Rond).background(if (actief) Limoen else Vlak)
+            .border(2.dp, if (actief) Donker else Rand, Rond)
+            .clickable(role = Role.Button, onClick = kies).heightIn(min = 64.dp).padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icoon != null) {
+            Icon(icoon, null, tint = Donker, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.width(14.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(titel, color = Donker, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            if (uitleg != null) Text(uitleg, color = Grijs, fontSize = 14.sp)
+        }
+        Text("→", color = Donker, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
 /** Grote keuzerij (één van meerdere), zoals de lokaalrijen. */
 @Composable
 private fun Keuze(titel: String, uitleg: String, actief: Boolean, kies: () -> Unit) {
@@ -487,7 +568,7 @@ private fun ScanScherm(model: NavModel, t: Teksten, o: Ontwerp, taal: Taal, onHa
                 Text("↗ BinnenNav", color = Donker, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text(
                     taal.vlag, fontSize = 22.sp,
-                    modifier = Modifier.clip(CircleShape).background(Zacht).clickable { model.toonTaalKeuze() }.padding(8.dp),
+                    modifier = Modifier.clip(CircleShape).background(Zacht).clickable { model.toonTaalKiezen() }.padding(8.dp),
                 )
                 Spacer(Modifier.width(8.dp))
                 RondeKnop(Icons.Default.Settings, t.voorkeurenTitel) { model.toonTaalKeuze() }

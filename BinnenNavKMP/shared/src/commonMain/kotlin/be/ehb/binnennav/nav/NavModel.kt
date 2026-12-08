@@ -12,7 +12,12 @@ import be.ehb.binnennav.model.Vec2
 
 /** De schermen van de app, in de volgorde van het ontwerp. */
 sealed interface Scherm {
+    /** Instellingen (tandwiel): taal, student/docent, rolstoel, weergave. */
     data object Taal : Scherm
+    /** 13 · Kies je taal: bij de eerste start, en via de knop NL · FR · EN. */
+    data object TaalKiezen : Scherm
+    /** 14 · Wie ben je? Enkel bij de eerste start; later wijzigen kan via Instellingen. */
+    data object Profiel : Scherm
     data object Scannen : Scherm
     /** "Sta je hier?" Zonder AR is [meting] null. */
     data class Bevestigen(val knoop: Knoop, val meting: StartpuntMeting?) : Scherm
@@ -203,9 +208,32 @@ class NavModel(
     /** Scherm van vóór de taalkeuze: na het kiezen ga je daar verder (je route blijft bewaard). */
     private var voorTaal: Scherm? = null
 
+    private val opVoorkeur: Boolean
+        get() = scherm == Scherm.Taal || scherm == Scherm.TaalKiezen || scherm == Scherm.Profiel
+
+    /** Instellingen openen (tandwiel). */
     fun toonTaalKeuze() {
-        if (scherm != Scherm.Taal) voorTaal = scherm
+        if (!opVoorkeur) voorTaal = scherm
         scherm = Scherm.Taal
+    }
+
+    /** Enkel de taal kiezen (knop NL · FR · EN, en eerste scherm bij de eerste start). */
+    fun toonTaalKiezen() {
+        if (!opVoorkeur) voorTaal = scherm
+        scherm = Scherm.TaalKiezen
+    }
+
+    /** Na de taal bij de eerste start: profiel kiezen. */
+    fun toonProfiel() {
+        if (!opVoorkeur) voorTaal = scherm
+        scherm = Scherm.Profiel
+    }
+
+    /** Profiel gekozen bij de eerste start: bewaren en naar het scanscherm. */
+    fun profielGekozen(g: Gebruiker) {
+        zetGebruiker(g)
+        ingesteld()
+        taalGekozen()
     }
 
     // MARK: acties vanuit de interface
@@ -352,7 +380,7 @@ class NavModel(
             is Scherm.Bevestigen, Scherm.Bestemming -> opnieuwScannen()
             is Scherm.Overzicht, Scherm.Navigeren, is Scherm.VerdiepingWissel -> terugNaarBestemming()
             is Scherm.Aangekomen -> nieuweBestemming()
-            Scherm.Taal, Scherm.Scannen -> return false
+            Scherm.Taal, Scherm.TaalKiezen, Scherm.Profiel, Scherm.Scannen -> return false
         }
         return true
     }
