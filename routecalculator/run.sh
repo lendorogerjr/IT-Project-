@@ -13,8 +13,8 @@ if [ "${1:-}" = "installeer" ]; then
   fi
   python3 -m venv .venv
   .venv/bin/python3 -m pip install --upgrade pip >/dev/null
-  .venv/bin/python3 -m pip install pymupdf
-  echo "Klaar. PDF importeren werkt nu vanuit de editor (Bestand > PDF-plan importeren…)."
+  .venv/bin/python3 -m pip install pymupdf numpy scipy scikit-image
+  echo "Klaar. PDF importeren (met automatische gangdetectie) werkt nu vanuit de editor (Bestand > PDF-plan importeren…)."
   exit 0
 fi
 

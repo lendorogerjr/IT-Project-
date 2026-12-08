@@ -63,6 +63,7 @@ class PdfImport(private val app: Hoofdvenster) {
         val naam = JTextField(pdf.nameWithoutExtension, 22)
         val trappen = JCheckBox("Labels zoals II-2 worden een trappenhal \"Trap II\" (nakijken)", true)
         val vleugels = JCheckBox("Vleugelletter voor elk lokaalnummer (bv. C.212), als het plan vleugels heeft", true)
+        val gangen = JCheckBox("Gangen automatisch herkennen uit het plan (geen AI; vereist numpy/scipy/scikit-image)", true)
 
         val paginaTabel = JTable(paginaModel).apply { preferredScrollableViewportSize = Dimension(640, 170) }
         val laagTabel = JTable(laagModel).apply { preferredScrollableViewportSize = Dimension(640, 150) }
@@ -74,7 +75,7 @@ class PdfImport(private val app: Hoofdvenster) {
         paneel.add(formulier("Gebouwcode", code, "Gebouwnaam", naam))
         paneel.add(JScrollPane(paginaTabel).apply { border = TitledBorder("Pagina's (verdieping aanpasbaar)") })
         paneel.add(JScrollPane(laagTabel).apply { border = TitledBorder("CAD-lagen: verberg wat geen deel van de verdieping is (arcering, daken, aanzichten…)") })
-        paneel.add(JPanel(GridLayout(0, 1)).apply { add(trappen); add(vleugels) })
+        paneel.add(JPanel(GridLayout(0, 1)).apply { add(trappen); add(vleugels); add(gangen) })
 
         if (JOptionPane.showConfirmDialog(app, paneel, "PDF-plan importeren: ${pdf.name}", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return
         val g = code.text.trim()
@@ -88,7 +89,7 @@ class PdfImport(private val app: Hoofdvenster) {
             "gebouw" to g, "gebouwNaam" to naam.text.trim().ifBlank { g },
             "paginas" to gekozen.map { linkedMapOf("nr" to (paginaModel.getValueAt(it, 1) as String).toInt() - 1, "verdieping" to paginaModel.getValueAt(it, 3) as Int) },
             "lagenUit" to (0 until laagModel.rowCount).filter { laagModel.getValueAt(it, 0) == true }.map { laagModel.getValueAt(it, 1) },
-            "trappenhallen" to trappen.isSelected, "vleugels" to vleugels.isSelected,
+            "trappenhallen" to trappen.isSelected, "vleugels" to vleugels.isSelected, "gangen" to gangen.isSelected,
             "profielen" to app.project.profielen.toList(), "dpi" to 150
         )
         val uitmap = File(pdf.absoluteFile.parentFile, "${pdf.nameWithoutExtension}-kaart")
@@ -108,7 +109,7 @@ class PdfImport(private val app: Hoofdvenster) {
                     (if (meldingen.isNotEmpty()) "$meldingen\n\n" else "") +
                     "Volgende stappen:\n" +
                     "1. Kijk de lokalen na (verwijder labels op daken, pas namen aan in het tabblad Node).\n" +
-                    "2. Teken zelf de gangen en verbind elk lokaal met een deur naar de dichtstbijzijnde gang.\n" +
+                    "2. Kijk de automatisch herkende gangen na (vooral drukke zones); teken zelf bij waar nodig.\n" +
                     "3. Kies \"Kaart > Controleer netwerk\" en werk de meldingen af voor je opslaat.",
                 "PDF geïmporteerd", JOptionPane.INFORMATION_MESSAGE)
         }

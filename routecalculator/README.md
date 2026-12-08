@@ -14,6 +14,7 @@ Het project is in stappen opgebouwd. Elke zip is een volledig, werkend project; 
 | 7 | Tweede invoer: vertrek, bestemming en profiel, aanwijzingen |
 | 8 | Uitvoer: route als png per verdieping, `route.txt` en `route.json` |
 | 9 | PDF-import: een CAD-plan rechtstreeks inlezen in plaats van met de hand te tekenen |
+| 10 | Automatische gangdetectie bij de PDF-import: geen AI, een netwerk van gangen wordt afgeleid uit het plan zelf |
 
 ## Installeren en starten (Mac)
 
@@ -29,8 +30,11 @@ Voor de PDF-import is Python nodig (eenmalig, los van de Kotlin-build):
 
 ```
 brew install python
-bash run.sh installeer     # maakt .venv/ aan en installeert PyMuPDF
+bash run.sh installeer     # maakt .venv/ aan en installeert PyMuPDF + numpy/scipy/scikit-image
 ```
+
+De drie extra pakketten (numpy, scipy, scikit-image) zijn voor de automatische gangdetectie (stap 10).
+Zonder die pakketten werkt de PDF-import nog steeds, maar dan zonder automatische gangen (zoals in stap 9).
 
 ## Werkwijze
 
@@ -60,8 +64,18 @@ Zoomen met het scrollwiel, schuiven met de rechtermuisknop, *Passend* toont het 
    Je kiest zelf welke pagina's worden ingelezen, op welke verdieping elke pagina komt, en welke CAD-lagen
    verborgen worden (arcering, daken, aanzichten…), vóór het echt wordt aangemaakt.
    De PDF zelf wordt niet gewijzigd: alles komt in een nieuwe map `<bestandsnaam>-kaart/` naast de PDF.
-   Na het importeren moet je nog zelf de gangen tekenen en elk lokaal met een deur verbinden — dat automatiseren
-   zit niet in deze stap. **Vereist eenmalig `bash run.sh installeer`** (zie hierboven).
+   **Vereist eenmalig `bash run.sh installeer`** (zie hierboven).
+
+10. **Automatische gangdetectie** (aan te vinken bij het importeren, standaard aan): naast de lokalen en trappen
+    wordt ook een netwerk van gangen afgeleid uit de plattegrond zelf — geen AI, puur beeldverwerking op de
+    gerenderde kaart. De vrije vloeroppervlakte (alles behalve muren) wordt uitgedund tot een lijnenskelet;
+    kruispunten en uiteinden daarvan worden gangpunten, en elk lokaal/elke trap wordt automatisch verbonden met
+    het dichtstbijzijnde gangpunt. Resultaat: je hoeft normaal geen gangen meer met de hand te tekenen.
+    Dit is een heuristiek op basis van het plan-beeld, geen echte CAD-interpretatie: controleer zeker drukke of
+    complexe zones in de editor (grote zalen, nauwe gangen, trappenhallen) en teken zelf bij waar nodig. Een
+    lokaal dat te ver van elk gangpunt ligt (bv. een andere vleugel) wordt niet automatisch gekoppeld — gebruik
+    dan de bestaande "Verbinden"-werkwijze. Werkt alleen met numpy/scipy/scikit-image geïnstalleerd
+    (`bash run.sh installeer`); ontbreken ze, dan valt de import terug op het gedrag van stap 9 (manueel tekenen).
 
 ## Pakketten
 
