@@ -1,7 +1,7 @@
 # Routecalculator met kaarteditor
 
 Kotlin-desktopvenster (Swing) rond de routecalculator, zonder HTML en zonder extra bibliotheken.
-Het project is in 8 stappen opgebouwd. Elke zip is een volledig, werkend project; `STAP.md` zegt wat er in deze stap bijkwam.
+Het project is in stappen opgebouwd. Elke zip is een volledig, werkend project; `STAP.md` zegt wat er in deze stap bijkwam.
 
 | Stap | Inhoud |
 |---|---|
@@ -13,6 +13,7 @@ Het project is in 8 stappen opgebouwd. Elke zip is een volledig, werkend project
 | 6 | Routeberekening: kaart omzetten naar de calculator, controle, route op de kaart |
 | 7 | Tweede invoer: vertrek, bestemming en profiel, aanwijzingen |
 | 8 | Uitvoer: route als png per verdieping, `route.txt` en `route.json` |
+| 9 | PDF-import: een CAD-plan rechtstreeks inlezen in plaats van met de hand te tekenen |
 
 ## Installeren en starten (Mac)
 
@@ -23,6 +24,13 @@ bash run.sh test     # de testen draaien
 ```
 
 De eerste keer bouwen duurt een halve minuut. In VS Code kan het ook via Terminal > Taak uitvoeren.
+
+Voor de PDF-import is Python nodig (eenmalig, los van de Kotlin-build):
+
+```
+brew install python
+bash run.sh installeer     # maakt .venv/ aan en installeert PyMuPDF
+```
 
 ## Werkwijze
 
@@ -46,6 +54,14 @@ De eerste keer bouwen duurt een halve minuut. In VS Code kan het ook via Termina
 
 Zoomen met het scrollwiel, schuiven met de rechtermuisknop, *Passend* toont het hele plan.
 **Bestand > Voorbeeld openen** laadt het testnetwerk (3 verdiepingen, 2 trappen, 1 lift).
+
+9. **Bestand > PDF-plan importeren…**: kies een vector-PDF uit het CAD-pakket. Per pagina (= verdieping) worden
+   de lokaalnummers automatisch eindpunten, en herkende trappenhal-labels (bv. `II-2`) worden trappenhallen.
+   Je kiest zelf welke pagina's worden ingelezen, op welke verdieping elke pagina komt, en welke CAD-lagen
+   verborgen worden (arcering, daken, aanzichten…), vóór het echt wordt aangemaakt.
+   De PDF zelf wordt niet gewijzigd: alles komt in een nieuwe map `<bestandsnaam>-kaart/` naast de PDF.
+   Na het importeren moet je nog zelf de gangen tekenen en elk lokaal met een deur verbinden — dat automatiseren
+   zit niet in deze stap. **Vereist eenmalig `bash run.sh installeer`** (zie hierboven).
 
 ## Pakketten
 

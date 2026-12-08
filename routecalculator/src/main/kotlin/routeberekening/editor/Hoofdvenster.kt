@@ -144,6 +144,8 @@ class Hoofdvenster : JFrame() {
             add(item("Opslaan", KeyEvent.VK_S) { opslaan(false) })
             add(item("Opslaan als…") { opslaan(true) })
             addSeparator()
+            add(item("PDF-plan importeren…", KeyEvent.VK_I) { if (magVerdergaan()) PdfImport(this@Hoofdvenster).start() })
+            addSeparator()
             add(item("Voorbeeld openen (testnetwerk)") { if (magVerdergaan()) laad(Voorbeeld.project()) })
             addSeparator()
             add(item("Afsluiten", KeyEvent.VK_Q) { if (magVerdergaan()) exitProcess(0) })
@@ -382,6 +384,18 @@ class Hoofdvenster : JFrame() {
         } catch (e: Exception) {
             JOptionPane.showMessageDialog(this, "Kan de kaart niet openen: ${e.message}", "Fout", JOptionPane.ERROR_MESSAGE)
         }
+    }
+
+    /** Opent een kaartbestand (ook gebruikt na het importeren van een PDF). */
+    fun openKaart(f: File): Boolean = try {
+        val (p, waarschuwingen) = Project.open(f)
+        laatsteMap = f.parentFile
+        laad(p)
+        if (waarschuwingen.isNotEmpty()) JOptionPane.showMessageDialog(this, waarschuwingen.joinToString("\n"), "Let op", JOptionPane.WARNING_MESSAGE)
+        true
+    } catch (e: Exception) {
+        JOptionPane.showMessageDialog(this, "Kan de kaart niet openen: ${e.message}", "Fout", JOptionPane.ERROR_MESSAGE)
+        false
     }
 
     private fun opslaan(vraagNaam: Boolean): Boolean {
