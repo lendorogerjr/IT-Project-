@@ -4,12 +4,15 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.edit
+import com.google.ar.core.ArCoreApk
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -19,8 +22,26 @@ class MainActivity : ComponentActivity() {
             // Na "toestaan" komt onResume opnieuw en start ArCoreScherm de sessie.
             requestPermissions(arrayOf(Manifest.permission.CAMERA), 0)
         }
-        // ponytail: enkel "ondersteund" als ARCore het meteen weet; anders zonder AR (handmatige startkeuze).
-        val ar = if (ArCoreScherm.ondersteund(this)) ArCoreScherm(this).also { lifecycle.addObserver(it) } else null
+        // ARCore weet bij de eerste start soms nog niet of het toestel AR kan (UNKNOWN_CHECKING):
+        // even wachten in plaats van meteen zonder AR te starten.
+        wachtOpArCore { metAr -> start(metAr) }
+    }
+
+    /** Vraagt tot 3 s lang om de 0,2 s of ARCore het al weet; daarna ja (ook "nog te installeren") of nee. */
+    private fun wachtOpArCore(poging: Int = 0, klaar: (Boolean) -> Unit) {
+        if (isFinishing || isDestroyed) return
+        val beschikbaar = ArCoreApk.getInstance().checkAvailability(this)
+        if (beschikbaar.isTransient && poging < 15) {
+            Handler(Looper.getMainLooper()).postDelayed({ wachtOpArCore(poging + 1, klaar) }, 200)
+            return
+        }
+        klaar(beschikbaar.isSupported)
+    }
+
+    private fun start(metAr: Boolean) {
+        if (isFinishing || isDestroyed) return
+        // Zonder ARCore (te oud of niet-ondersteund toestel): de app werkt met de handmatige startkeuze en de kaart.
+        val ar = if (metAr) ArCoreScherm(this).also { lifecycle.addObserver(it) } else null
         val voorkeuren = getSharedPreferences("binnennav", Context.MODE_PRIVATE)
         val platform = Platform(
             ar = ar,

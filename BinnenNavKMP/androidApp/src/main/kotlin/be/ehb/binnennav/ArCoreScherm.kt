@@ -1,9 +1,15 @@
 package be.ehb.binnennav
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
+import android.opengl.GLUtils
 import android.opengl.Matrix
 import android.os.Handler
 import android.os.Looper
@@ -14,6 +20,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import be.ehb.binnennav.nav.ArBediening
 import be.ehb.binnennav.nav.ArLuisteraar
+import be.ehb.binnennav.nav.Bord
 import be.ehb.binnennav.nav.Chevron
 import be.ehb.binnennav.nav.Punt3
 import be.ehb.binnennav.nav.QrInhoud
@@ -37,6 +44,8 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -65,6 +74,9 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
     private var chevrons: List<Chevron> = emptyList()
     private var zichtbaar = BooleanArray(0)
     private var doel: Punt3? = null
+    /** Bordjes (bochten + naam bij het doel): plaats en tekst. Nieuwe versie = textures opnieuw maken op de GL-thread. */
+    private var borden: List<Pair<Punt3, String>> = emptyList()
+    private var bordenVersie = 0
 
     // QR-zoeker
     private val scanner = BarcodeScanning.getClient(
@@ -82,10 +94,17 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
     }
 
     override fun toonRoute(chevrons: List<Chevron>, doel: Punt3, doelNaam: String) = synchronized(slot) {
-        // ponytail: geen 3D-tekst met de naam op Android; het paaltje volstaat, de naam staat op het scherm.
         this.chevrons = chevrons
         this.zichtbaar = BooleanArray(chevrons.size) { true }
         this.doel = doel
+        // Naam boven het paaltje bij het doel, zoals op de iPhone.
+        this.borden = listOf(Punt3(doel.x, doel.y + NAAM_HOOGTE, doel.z) to doelNaam)
+        bordenVersie++
+    }
+
+    override fun toonBorden(borden: List<Bord>) = synchronized(slot) {
+        this.borden = this.borden + borden.map { it.positie to it.tekst }
+        bordenVersie++
     }
 
     override fun zetZichtbaar(index: Int, zichtbaar: Boolean) = synchronized(slot) {
@@ -96,6 +115,8 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
         chevrons = emptyList()
         zichtbaar = BooleanArray(0)
         doel = null
+        borden = emptyList()
+        bordenVersie++
     }
 
     // MARK: - Levenscyclus
@@ -145,11 +166,22 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
 
     private var achtergrondProgramma = 0
     private var kleurProgramma = 0
+    private var bordProgramma = 0
     private var cameraTextuur = 0
     private val quadNdc = floatBuffer(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
     private val quadTex = floatBuffer(FloatArray(8))
     private val chevronMesh = floatBuffer(maakChevronMesh())
     private val paalMesh = floatBuffer(maakPaalMesh())
+    private val ringMesh = floatBuffer(maakRingMesh())
+    private val bolMesh = floatBuffer(maakBolMesh())
+    /** Vierkant van 1 × 1 (voorkant naar +z) met textuurcoördinaten; geschaald tot de maat van het bordje. */
+    private val bordPos = floatBuffer(floatArrayOf(-0.5f, -0.5f, 0f, 0.5f, -0.5f, 0f, -0.5f, 0.5f, 0f, 0.5f, 0.5f, 0f))
+    private val bordTex = floatBuffer(floatArrayOf(0f, 1f, 1f, 1f, 0f, 0f, 1f, 0f))
+
+    /** Bordjes als textures (enkel op de GL-thread gebruikt). */
+    private class BordTextuur(val textuur: Int, val positie: Punt3, val breedte: Float, val hoogte: Float)
+    private var bordTexturen: List<BordTextuur> = emptyList()
+    private var getekendeVersie = -1
     private val projectie = FloatArray(16)
     private val zicht = FloatArray(16)
     private val model = FloatArray(16)
@@ -172,6 +204,13 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
             "uniform mat4 u_Mvp; attribute vec4 a_Pos; void main(){ gl_Position=u_Mvp*a_Pos; }",
             "precision mediump float; uniform vec4 u_Kleur; void main(){ gl_FragColor=u_Kleur; }",
         )
+        bordProgramma = programma(
+            "uniform mat4 u_Mvp; attribute vec4 a_Pos; attribute vec2 a_Tex; varying vec2 v_Tex; void main(){ gl_Position=u_Mvp*a_Pos; v_Tex=a_Tex; }",
+            "precision mediump float; varying vec2 v_Tex; uniform sampler2D u_Tex; void main(){ gl_FragColor=texture2D(u_Tex,v_Tex); }",
+        )
+        // Na een nieuwe GL-context zijn de oude textures weg.
+        bordTexturen = emptyList()
+        getekendeVersie = -1
     }
 
     override fun onSurfaceChanged(gl: GL10?, breedte: Int, hoogte: Int) {
@@ -207,7 +246,7 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
 
         camera.getProjectionMatrix(projectie, 0, 0.05f, 100f)
         camera.getViewMatrix(zicht, 0)
-        tekenRoute()
+        tekenRoute(cam)
     }
 
     private fun tekenAchtergrond() {
@@ -229,43 +268,105 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
         GLES20.glDepthMask(true)
     }
 
-    private fun tekenRoute() {
+    private fun tekenRoute(camera: Punt3) {
         val (lijst, aan, paal) = synchronized(slot) { Triple(chevrons, zichtbaar.copyOf(), doel) }
-        if (lijst.isEmpty() && paal == null) return
+        werkBordenBij()
+        if (lijst.isEmpty() && paal == null && bordTexturen.isEmpty()) return
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
         GLES20.glUseProgram(kleurProgramma)
         val pos = GLES20.glGetAttribLocation(kleurProgramma, "a_Pos")
         val mvpLoc = GLES20.glGetUniformLocation(kleurProgramma, "u_Mvp")
         val kleurLoc = GLES20.glGetUniformLocation(kleurProgramma, "u_Kleur")
-        GLES20.glUniform4f(kleurLoc, 0.12f, 0.56f, 0.35f, 0.9f)
         GLES20.glEnableVertexAttribArray(pos)
 
-        chevronMesh.position(0)
-        GLES20.glVertexAttribPointer(pos, 3, GLES20.GL_FLOAT, false, 0, chevronMesh)
+        fun teken(mesh: FloatBuffer, plaats: Punt3, hoek: Float) {
+            mesh.position(0)
+            GLES20.glVertexAttribPointer(pos, 3, GLES20.GL_FLOAT, false, 0, mesh)
+            zetMvp(plaats, hoek)
+            GLES20.glUniformMatrix4fv(mvpLoc, 1, false, mvp, 0)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, mesh.capacity() / 3)
+        }
+
+        GLES20.glUniform4f(kleurLoc, GROEN[0], GROEN[1], GROEN[2], 0.9f)
         for (i in lijst.indices) {
             if (!aan.getOrElse(i) { true }) continue
-            val c = lijst[i]
-            zetMvp(c.positie, c.hoek)
-            GLES20.glUniformMatrix4fv(mvpLoc, 1, false, mvp, 0)
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, chevronMesh.capacity() / 3)
+            teken(chevronMesh, lijst[i].positie, lijst[i].hoek)
         }
         if (paal != null) {
-            paalMesh.position(0)
-            GLES20.glVertexAttribPointer(pos, 3, GLES20.GL_FLOAT, false, 0, paalMesh)
-            zetMvp(paal, 0f)
-            GLES20.glUniformMatrix4fv(mvpLoc, 1, false, mvp, 0)
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, paalMesh.capacity() / 3)
+            // Doel (of trap/lift): paaltje met bol in het groen, lichtgevende ring op de vloer in limoen.
+            GLES20.glUniform4f(kleurLoc, GROEN[0], GROEN[1], GROEN[2], 1f)
+            teken(paalMesh, paal, 0f)
+            teken(bolMesh, paal, 0f)
+            GLES20.glUniform4f(kleurLoc, LIMOEN[0], LIMOEN[1], LIMOEN[2], 0.9f)
+            teken(ringMesh, paal, 0f)
         }
         GLES20.glDisableVertexAttribArray(pos)
+        tekenBorden(camera)
         GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+    }
+
+    /** Nieuwe bordjes van de hoofdthread: oude textures weggooien, nieuwe maken (tekst via Android Canvas). */
+    private fun werkBordenBij() {
+        val (lijst, versie) = synchronized(slot) { borden to bordenVersie }
+        if (versie == getekendeVersie) return
+        getekendeVersie = versie
+        if (bordTexturen.isNotEmpty()) {
+            GLES20.glDeleteTextures(bordTexturen.size, bordTexturen.map { it.textuur }.toIntArray(), 0)
+        }
+        bordTexturen = lijst.map { (p, tekst) ->
+            val bitmap = maakBordBitmap(tekst)
+            val t = IntArray(1)
+            GLES20.glGenTextures(1, t, 0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, t[0])
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+            BordTextuur(t[0], p, bitmap.width * METER_PER_PIXEL, bitmap.height * METER_PER_PIXEL)
+                .also { bitmap.recycle() }
+        }
+    }
+
+    /** Bordjes altijd met hun voorkant naar de camera gedraaid (enkel rond de verticale as), net als op iOS. */
+    private fun tekenBorden(camera: Punt3) {
+        if (bordTexturen.isEmpty()) return
+        // Android-bitmaps hebben voorvermenigvuldigde alfa.
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glDepthMask(false)
+        GLES20.glUseProgram(bordProgramma)
+        val pos = GLES20.glGetAttribLocation(bordProgramma, "a_Pos")
+        val tex = GLES20.glGetAttribLocation(bordProgramma, "a_Tex")
+        val mvpLoc = GLES20.glGetUniformLocation(bordProgramma, "u_Mvp")
+        GLES20.glUniform1i(GLES20.glGetUniformLocation(bordProgramma, "u_Tex"), 0)
+        bordPos.position(0); bordTex.position(0)
+        GLES20.glVertexAttribPointer(pos, 3, GLES20.GL_FLOAT, false, 0, bordPos)
+        GLES20.glVertexAttribPointer(tex, 2, GLES20.GL_FLOAT, false, 0, bordTex)
+        GLES20.glEnableVertexAttribArray(pos)
+        GLES20.glEnableVertexAttribArray(tex)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        for (b in bordTexturen) {
+            val hoek = atan2(camera.x - b.positie.x, camera.z - b.positie.z)
+            zetMvp(b.positie, hoek, b.breedte, b.hoogte)
+            GLES20.glUniformMatrix4fv(mvpLoc, 1, false, mvp, 0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, b.textuur)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        }
+        GLES20.glDisableVertexAttribArray(pos)
+        GLES20.glDisableVertexAttribArray(tex)
+        GLES20.glDepthMask(true)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
     }
 
     /** MVP = projectie · zicht · verschuiving · draaiing rond y (zelfde draaizin als op iOS). */
-    private fun zetMvp(p: Punt3, hoek: Float) {
+    private fun zetMvp(p: Punt3, hoek: Float, sx: Float = 1f, sy: Float = 1f) {
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, p.x, p.y, p.z)
         Matrix.rotateM(model, 0, Math.toDegrees(hoek.toDouble()).toFloat(), 0f, 1f, 0f)
+        if (sx != 1f || sy != 1f) Matrix.scaleM(model, 0, sx, sy, 1f)
         Matrix.multiplyMM(tijdelijk, 0, zicht, 0, model, 0)
         Matrix.multiplyMM(mvp, 0, projectie, 0, tijdelijk, 0)
     }
@@ -316,8 +417,14 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
         punten.forEachIndexed { i, p -> beeld[i * 2] = p[0]; beeld[i * 2 + 1] = p[1] }
         val scherm = FloatArray(beeld.size)
         frame.transformCoordinates2d(Coordinates2d.IMAGE_PIXELS, beeld, Coordinates2d.VIEW, scherm)
-        val treffers = (punten.indices).map { i ->
-            besteTreffer(frame.hitTest(scherm[i * 2], scherm[i * 2 + 1]))?.hitPose?.let { Punt3(it.tx(), it.ty(), it.tz()) }
+        val alleTreffers = punten.indices.map { i -> frame.hitTest(scherm[i * 2], scherm[i * 2 + 1]) }
+        // Het midden raakt enkel een liggend vlak (tafel, vloer): de code ligt plat, muurrichting onbekend.
+        if (besteTreffer(alleTreffers[0]) == null && alleTreffers[0].any { liggendVlak(it) }) {
+            hoofd.post { luisteraar?.opQrPlat(id) }
+            return
+        }
+        val treffers = alleTreffers.map { lijst ->
+            (besteTreffer(lijst) ?: lijst.firstOrNull { liggendVlak(it) })?.hitPose?.let { Punt3(it.tx(), it.ty(), it.tz()) }
         }
         val midden = treffers[0]
         if (midden == null || (midden - camera).lengte > MAX_AFSTAND) {
@@ -336,7 +443,15 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
             val d1 = h[2] - h[0]
             val d2 = h[3] - h[1]
             var vx = d1.y * d2.z - d1.z * d2.y
+            val vy = d1.z * d2.x - d1.x * d2.z
             var vz = d1.x * d2.y - d1.y * d2.x
+            // Normaal van de code wijst (bijna) recht omhoog of omlaag: hij ligt plat. Niet uitlijnen,
+            // anders wijzen de pijlen een willekeurige kant op. Zelfde grens als op de iPhone.
+            val totaal = sqrt(vx * vx + vy * vy + vz * vz)
+            if (totaal > 1e-6f && abs(vy) / totaal > 0.7f) {
+                hoofd.post { luisteraar?.opQrPlat(id) }
+                return
+            }
             val vl = sqrt(vx * vx + vz * vz)
             if (vl > 1e-6f) {
                 vx /= vl; vz /= vl
@@ -346,6 +461,11 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
         }
         val normaal = Punt3(nx, 0f, nz)
         hoofd.post { luisteraar?.opQr(id, midden, normaal) }
+    }
+
+    private fun liggendVlak(t: HitResult): Boolean {
+        val vlak = t.trackable
+        return vlak is Plane && vlak.type != Plane.Type.VERTICAL && vlak.isPoseInPolygon(t.hitPose)
     }
 
     /** Eerst een gevonden muurvlak, dan een dieptepunt, dan een kenmerkpunt: nooit de vloer of een tafel. */
@@ -371,10 +491,32 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
     companion object {
         private const val TAG = "BinnenNav"
         private const val MAX_AFSTAND = 3f
+        /** Naam boven het paaltje bij het doel (m boven de vloer), zoals op de iPhone. */
+        private const val NAAM_HOOGTE = 1.45f
+        /** Tekst van 64 px ≈ 16 cm hoog in de ruimte. */
+        private const val METER_PER_PIXEL = 0.0025f
+        private val GROEN = floatArrayOf(0.12f, 0.56f, 0.35f)
+        private val LIMOEN = floatArrayOf(0.87f, 0.98f, 0.58f)
 
-        /** Of ARCore op dit toestel kan werken (ook als de app "Google Play Services voor AR" nog moet installeren). */
-        fun ondersteund(activity: Activity): Boolean =
-            ArCoreApk.getInstance().checkAvailability(activity).isSupported
+        /** Bordje zoals bewegwijzering: donkergroen met afgeronde hoeken en witte vette tekst. */
+        private fun maakBordBitmap(tekst: String): Bitmap {
+            val letters = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 64f
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            val marge = 32f
+            val breedte = (letters.measureText(tekst) + 2 * marge).toInt().coerceIn(64, 2048)
+            val hoogte = 112
+            val bitmap = Bitmap.createBitmap(breedte, hoogte, Bitmap.Config.ARGB_8888)
+            val doek = Canvas(bitmap)
+            val vlak = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(242, 23, 84, 69) }
+            doek.drawRoundRect(0f, 0f, breedte.toFloat(), hoogte.toFloat(), 28f, 28f, vlak)
+            val m = letters.fontMetrics
+            letters.textAlign = Paint.Align.CENTER
+            doek.drawText(tekst, breedte / 2f, hoogte / 2f - (m.ascent + m.descent) / 2f, letters)
+            return bitmap
+        }
 
         private fun floatBuffer(data: FloatArray): FloatBuffer =
             ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
@@ -396,15 +538,51 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
             return lijst.toFloatArray()
         }
 
-        /** Paaltje van 1,2 m: twee gekruiste verticale vlakjes. */
+        /** Paaltje van 1 m: twee gekruiste verticale vlakjes van 4 cm breed. */
         private fun maakPaalMesh(): FloatArray {
-            val b = 0.03f; val h = 1.2f
+            val b = 0.02f; val h = 1.0f
             return floatArrayOf(
                 -b, 0f, 0f, b, 0f, 0f, b, h, 0f, -b, 0f, 0f, b, h, 0f, -b, h, 0f,
                 0f, 0f, -b, 0f, 0f, b, 0f, h, b, 0f, 0f, -b, 0f, h, b, 0f, h, -b,
-                // "vlag" bovenaan zodat het van ver opvalt
-                -0.15f, h, 0f, 0.15f, h, 0f, 0.15f, h + 0.3f, 0f, -0.15f, h, 0f, 0.15f, h + 0.3f, 0f, -0.15f, h + 0.3f, 0f,
             )
+        }
+
+        /** Bol van 12 cm straal bovenaan het paaltje (op 1,1 m), zodat het van ver opvalt. */
+        private fun maakBolMesh(): FloatArray {
+            val r = 0.12f; val midden = 1.1f
+            val ringen = 8; val stappen = 12
+            fun punt(i: Int, j: Int): FloatArray {
+                val theta = Math.PI * i / ringen
+                val phi = 2 * Math.PI * j / stappen
+                return floatArrayOf(
+                    (r * sin(theta) * cos(phi)).toFloat(),
+                    midden + (r * cos(theta)).toFloat(),
+                    (r * sin(theta) * sin(phi)).toFloat(),
+                )
+            }
+            val lijst = mutableListOf<Float>()
+            for (i in 0 until ringen) for (j in 0 until stappen) {
+                val a = punt(i, j); val b = punt(i + 1, j); val c = punt(i + 1, j + 1); val d = punt(i, j + 1)
+                for (p in listOf(a, b, c, a, c, d)) lijst.addAll(p.toList())
+            }
+            return lijst.toFloatArray()
+        }
+
+        /** Ring van 1,2 m doorsnede op de vloer: 24 platte stukjes van 6 cm breed, net boven de vloer. */
+        private fun maakRingMesh(): FloatArray {
+            val stukjes = 24; val straal = 0.6f; val y = 0.02f
+            val lengte = 2 * Math.PI.toFloat() * straal / stukjes + 0.01f
+            val lijst = mutableListOf<Float>()
+            for (i in 0 until stukjes) {
+                val hoek = i.toFloat() / stukjes * 2 * Math.PI.toFloat()
+                val c = cos(hoek); val s = sin(hoek)
+                val mx = s * straal; val mz = c * straal
+                // Rechthoek lengte × 6 cm, langs de raaklijn (lokale x), gedraaid rond y.
+                val hoeken = listOf(-lengte / 2 to -0.03f, lengte / 2 to -0.03f, lengte / 2 to 0.03f, -lengte / 2 to 0.03f)
+                    .map { (x, z) -> floatArrayOf(mx + x * c + z * s, y, mz - x * s + z * c) }
+                for (k in listOf(0, 1, 2, 0, 2, 3)) lijst.addAll(hoeken[k].toList())
+            }
+            return lijst.toFloatArray()
         }
     }
 }
