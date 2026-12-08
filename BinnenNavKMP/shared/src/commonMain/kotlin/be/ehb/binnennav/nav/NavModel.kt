@@ -148,7 +148,10 @@ class NavModel(
     var toestelPlat: Boolean by mutableStateOf(false)
         private set
 
-    val heeftAr: Boolean get() = ar != null
+    /** AR bleek bij het starten toch niet te werken (enkel Android: ARCore of camera geweigerd). */
+    private var arMislukt: Boolean by mutableStateOf(false)
+
+    val heeftAr: Boolean get() = ar != null && !arMislukt
 
     /** Laatst gekozen bestemmingen (nieuwste eerst), bewaard op het toestel. */
     var recent: List<Knoop> by mutableStateOf(
@@ -456,6 +459,10 @@ class NavModel(
 
     override fun opQrPlat(knoopId: String) {
         if (scherm == Scherm.Scannen) scanStatus = ScanStatus.Plat(graaf.knopen[knoopId]?.naam ?: knoopId)
+    }
+
+    override fun opArNietBeschikbaar() {
+        arMislukt = true
     }
 
     override fun opQrTeVer(knoopId: String) {

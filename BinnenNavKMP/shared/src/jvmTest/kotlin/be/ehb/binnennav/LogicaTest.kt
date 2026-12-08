@@ -385,4 +385,14 @@ class LokalisatieTest {
         assertEquals("T1", m.startKnoop?.id)
         assertTrue(m.herijkAdvies)
     }
+
+    @Test
+    fun zonderArVerderAlsArCoreWeigert() {
+        // Android: ARCore-installatie of camera geweigerd → app gaat verder zonder camera (handmatige start).
+        val g = Graaf(listOf(Knoop("A", "A", KnoopSoort.lokaal, 0f, 0f, 0, Vec2(0f, 1f))), emptyList())
+        val m = be.ehb.binnennav.nav.NavModel(g, NepAr())
+        assertTrue(m.heeftAr)
+        m.opArNietBeschikbaar()
+        assertTrue(!m.heeftAr)
+    }
 }

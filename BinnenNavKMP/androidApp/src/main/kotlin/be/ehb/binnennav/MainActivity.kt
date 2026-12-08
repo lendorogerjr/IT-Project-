@@ -38,10 +38,26 @@ class MainActivity : ComponentActivity() {
         klaar(beschikbaar.isSupported)
     }
 
+    private var ar: ArCoreScherm? = null
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        // Camera geweigerd: zonder AR verder (startpunt zelf kiezen), in plaats van een zwart scherm.
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_DENIED) {
+            geenCamera = true
+            ar?.nietBeschikbaar()
+        }
+    }
+    private var geenCamera = false
+
     private fun start(metAr: Boolean) {
         if (isFinishing || isDestroyed) return
         // Zonder ARCore (te oud of niet-ondersteund toestel): de app werkt met de handmatige startkeuze en de kaart.
-        val ar = if (metAr) ArCoreScherm(this).also { lifecycle.addObserver(it) } else null
+        val ar = if (metAr) ArCoreScherm(this).also {
+            lifecycle.addObserver(it)
+            if (geenCamera) it.nietBeschikbaar()
+        } else null
+        this.ar = ar
         val voorkeuren = getSharedPreferences("binnennav", Context.MODE_PRIVATE)
         val platform = Platform(
             ar = ar,

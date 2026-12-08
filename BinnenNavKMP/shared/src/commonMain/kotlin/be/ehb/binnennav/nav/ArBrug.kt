@@ -19,6 +19,12 @@ interface ArLuisteraar {
 
     /** Een QR-code ligt plat (tafel, vloer): de muurrichting is dan onbekend, dus niet uitlijnen. */
     fun opQrPlat(knoopId: String) {}
+
+    /**
+     * AR kan op dit toestel toch niet (ARCore-installatie geweigerd, camera geweigerd, sessie start niet).
+     * De app gaat dan verder zonder camera: startpunt zelf kiezen en de kaart volgen.
+     */
+    fun opArNietBeschikbaar() {}
 }
 
 /**

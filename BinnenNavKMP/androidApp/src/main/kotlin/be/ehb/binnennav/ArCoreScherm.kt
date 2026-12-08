@@ -1,6 +1,8 @@
 package be.ehb.binnennav
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -24,6 +26,8 @@ import be.ehb.binnennav.nav.Bord
 import be.ehb.binnennav.nav.Chevron
 import be.ehb.binnennav.nav.Punt3
 import be.ehb.binnennav.nav.QrInhoud
+import be.ehb.binnennav.nav.QrMeting
+import be.ehb.binnennav.nav.QrPositie
 import com.google.ar.core.ArCoreApk
 import com.google.ar.core.Config
 import com.google.ar.core.Coordinates2d
@@ -44,11 +48,9 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
-import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 /**
  * De Android-kant van de AR: ARCore-sessie, QR-codes lezen (ML Kit) en chevrons tekenen (OpenGL ES 2).
@@ -91,6 +93,16 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
 
     override fun zetLuisteraar(luisteraar: ArLuisteraar?) {
         this.luisteraar = luisteraar
+        if (mislukt) luisteraar?.opArNietBeschikbaar()
+    }
+
+    /** AR werkt niet op dit toestel: de app schakelt over op "zonder camera". Ook als de luisteraar pas later komt. */
+    private var mislukt = false
+
+    fun nietBeschikbaar() {
+        if (mislukt) return
+        mislukt = true
+        luisteraar?.opArNietBeschikbaar()
     }
 
     override fun toonRoute(chevrons: List<Chevron>, doel: Punt3, doelNaam: String): Unit = synchronized(slot) {
@@ -122,6 +134,9 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
     // MARK: - Levenscyclus
 
     override fun onResume(owner: LifecycleOwner) {
+        if (mislukt) return
+        // Zonder cameratoestemming nog niets starten: na "toestaan" komt onResume opnieuw.
+        if (activity.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
         if (session == null) {
             try {
                 if (ArCoreApk.getInstance().requestInstall(activity, !installGevraagd) == ArCoreApk.InstallStatus.INSTALL_REQUESTED) {
@@ -138,7 +153,9 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
                     s.configure(config)
                 }
             } catch (e: Exception) {
+                // Installatie geweigerd, te oude ARCore, toestel toch niet geschikt…
                 Log.e(TAG, "ARCore kon niet starten", e)
+                nietBeschikbaar()
                 return
             }
         }
@@ -418,49 +435,22 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
         val scherm = FloatArray(beeld.size)
         frame.transformCoordinates2d(Coordinates2d.IMAGE_PIXELS, beeld, Coordinates2d.VIEW, scherm)
         val alleTreffers = punten.indices.map { i -> frame.hitTest(scherm[i * 2], scherm[i * 2 + 1]) }
-        // Het midden raakt enkel een liggend vlak (tafel, vloer): de code ligt plat, muurrichting onbekend.
-        if (besteTreffer(alleTreffers[0]) == null && alleTreffers[0].any { liggendVlak(it) }) {
-            hoofd.post { luisteraar?.opQrPlat(id) }
-            return
-        }
+        // Het midden raakt enkel een liggend vlak (tafel, vloer)? Dan ligt de code plat.
+        val enkelLiggend = besteTreffer(alleTreffers[0]) == null && alleTreffers[0].any { liggendVlak(it) }
         val treffers = alleTreffers.map { lijst ->
             (besteTreffer(lijst) ?: lijst.firstOrNull { liggendVlak(it) })?.hitPose?.let { Punt3(it.tx(), it.ty(), it.tz()) }
         }
-        val midden = treffers[0]
-        if (midden == null || (midden - camera).lengte > MAX_AFSTAND) {
-            hoofd.post { luisteraar?.opQrTeVer(id) }
-            return
-        }
-        // Ruwe schatting: van de muur naar de camera.
-        var nx = camera.x - midden.x
-        var nz = camera.z - midden.z
-        val l = sqrt(nx * nx + nz * nz)
-        if (l < 0.05f) return
-        nx /= l; nz /= l
-        // Nauwkeuriger: het vlak door de 4 hoeken (linksboven, rechtsboven, rechtsonder, linksonder).
-        val h = treffers.drop(1).filterNotNull()
-        if (h.size == 4) {
-            val d1 = h[2] - h[0]
-            val d2 = h[3] - h[1]
-            var vx = d1.y * d2.z - d1.z * d2.y
-            val vy = d1.z * d2.x - d1.x * d2.z
-            var vz = d1.x * d2.y - d1.y * d2.x
-            // Normaal van de code wijst (bijna) recht omhoog of omlaag: hij ligt plat. Niet uitlijnen,
-            // anders wijzen de pijlen een willekeurige kant op. Zelfde grens als op de iPhone.
-            val totaal = sqrt(vx * vx + vy * vy + vz * vz)
-            if (totaal > 1e-6f && abs(vy) / totaal > 0.7f) {
-                hoofd.post { luisteraar?.opQrPlat(id) }
-                return
-            }
-            val vl = sqrt(vx * vx + vz * vz)
-            if (vl > 1e-6f) {
-                vx /= vl; vz /= vl
-                if (vx * nx + vz * nz < 0) { vx = -vx; vz = -vz }
-                if (vx * nx + vz * nz > cos(Math.toRadians(50.0)).toFloat()) { nx = vx; nz = vz }
+        // Zelfde beslissing als op de iPhone (gedeelde code, getest in QrPositieTest).
+        val hoeken = treffers.drop(1).takeIf { h -> h.all { it != null } }?.filterNotNull() ?: emptyList()
+        val uitkomst = QrPositie.bepaal(camera, treffers[0], hoeken, enkelLiggend)
+        hoofd.post {
+            when (uitkomst) {
+                is QrMeting.Muur -> luisteraar?.opQr(id, uitkomst.positie, uitkomst.normaal)
+                QrMeting.Plat -> luisteraar?.opQrPlat(id)
+                QrMeting.TeVer -> luisteraar?.opQrTeVer(id)
+                QrMeting.Onbruikbaar -> Unit
             }
         }
-        val normaal = Punt3(nx, 0f, nz)
-        hoofd.post { luisteraar?.opQr(id, midden, normaal) }
     }
 
     private fun liggendVlak(t: HitResult): Boolean {
@@ -490,7 +480,6 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
 
     companion object {
         private const val TAG = "BinnenNav"
-        private const val MAX_AFSTAND = 3f
         /** Naam boven het paaltje bij het doel (m boven de vloer), zoals op de iPhone. */
         private const val NAAM_HOOGTE = 1.45f
         /** Tekst van 64 px ≈ 16 cm hoog in de ruimte. */

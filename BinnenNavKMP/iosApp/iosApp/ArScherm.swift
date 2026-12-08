@@ -19,7 +19,6 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
     private var qrBezig = false
     private var laatsteAnalyse: TimeInterval = 0
     private let wachtrij = DispatchQueue(label: "be.ehb.binnennav.qr", qos: .userInitiated)
-    private let maxAfstand: Float = 3.0
 
     private let armMesh = MeshResource.generateBox(size: SIMD3<Float>(0.07, 0.01, 0.32), cornerRadius: 0.005)
     private let chevronMateriaal: UnlitMaterial = {
@@ -175,36 +174,19 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
     }
 
     /// 2D-QR-code → 3D-plaats + richting van de muur (van de muur naar de gang).
+    /// De beslissing (muur, plat, te ver) zit in gedeelde Kotlin-code (QrPositie), dezelfde als op Android.
     private func verwerk(id: String, midden: SIMD3<Float>?, hoeken: [SIMD3<Float>], camera: SIMD3<Float>) {
-        guard let midden, simd_distance(midden, camera) <= maxAfstand else {
+        let punt = { (v: SIMD3<Float>) in Punt3(x: v.x, y: v.y, z: v.z) }
+        let uitkomst = QrPositie.shared.bepaal(camera: punt(camera), midden: midden.map(punt),
+                                               hoeken: hoeken.map(punt), middenOpLiggendVlak: false)
+        if let muur = uitkomst as? QrMetingMuur {
+            luisteraar?.opQr(knoopId: id, positie: muur.positie, normaal: muur.normaal)
+        } else if uitkomst is QrMetingPlat {
+            // Code ligt plat (tafel, vloer, liggend scherm): niet uitlijnen, wel zeggen dat hij rechtop moet.
+            luisteraar?.opQrPlat(knoopId: id)
+        } else if uitkomst is QrMetingTeVer {
             luisteraar?.opQrTeVer(knoopId: id)
-            return
         }
-        // Ruwe schatting: van de muur naar de camera.
-        let naarCamera = SIMD3<Float>(camera.x - midden.x, 0, camera.z - midden.z)
-        guard simd_length(naarCamera) > 0.05 else { return }
-        var normaal = simd_normalize(naarCamera)
-
-        // Nauwkeuriger: het vlak door de 4 hoeken (werkt ook als je schuin staat).
-        if hoeken.count == 4 {
-            var vlak = simd_cross(hoeken[2] - hoeken[0], hoeken[3] - hoeken[1])
-            // Code ligt plat (tafel, vloer, liggend scherm): de muurrichting is dan onbekend en de pijlen
-            // zouden een willekeurige kant op wijzen. Niet uitlijnen, wel zeggen dat hij rechtop moet.
-            if simd_length(vlak) > 1e-6, abs(simd_normalize(vlak).y) > 0.7 {
-                luisteraar?.opQrPlat(knoopId: id)
-                return
-            }
-            vlak.y = 0
-            if simd_length(vlak) > 1e-6 {
-                vlak = simd_normalize(vlak)
-                if simd_dot(vlak, normaal) < 0 { vlak = -vlak }
-                // Te grote afwijking = waarschijnlijk ruis (glanzend papier).
-                if simd_dot(vlak, normaal) > cos(Float.pi * 50 / 180) { normaal = vlak }
-            }
-        }
-        luisteraar?.opQr(knoopId: id,
-                         positie: Punt3(x: midden.x, y: midden.y, z: midden.z),
-                         normaal: Punt3(x: normaal.x, y: 0, z: normaal.z))
     }
 
     /// Straal door een punt van het camerabeeld (Vision-coördinaten) → 3D-punt op een geschat oppervlak.
