@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -21,6 +22,8 @@ import android.view.WindowManager
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import be.ehb.binnennav.nav.ArBediening
+import be.ehb.binnennav.nav.BeeldAnker
+import be.ehb.binnennav.nav.MuurVlak
 import be.ehb.binnennav.nav.ArLuisteraar
 import be.ehb.binnennav.nav.Bord
 import be.ehb.binnennav.nav.Chevron
@@ -29,6 +32,8 @@ import be.ehb.binnennav.nav.QrInhoud
 import be.ehb.binnennav.nav.QrMeting
 import be.ehb.binnennav.nav.QrPositie
 import com.google.ar.core.ArCoreApk
+import com.google.ar.core.AugmentedImage
+import com.google.ar.core.AugmentedImageDatabase
 import com.google.ar.core.Config
 import com.google.ar.core.Coordinates2d
 import com.google.ar.core.DepthPoint
@@ -43,6 +48,8 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -89,6 +96,22 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
     /** Gevonden code die op het volgende beeld nog naar 3D omgezet moet worden. */
     @Volatile private var qrWacht: Pair<String, List<FloatArray>>? = null
 
+    // Deurbordjes lezen (tekstherkenning, enkel onderweg): om de beurt met de QR-zoeker.
+    private val tekstLezer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    /** Wil de gedeelde code nu tekst? Bijgewerkt op de hoofdthread, gelezen op de GL-thread. */
+    @Volatile private var tekstAan = false
+    private var beurt = 0
+    @Volatile private var bordWacht: Pair<String, List<FloatArray>>? = null
+
+    // Muren (verticale vlakken) om de halve seconde naar de gedeelde code.
+    private var laatsteMuren = 0L
+
+    // Foto's van bordjes (Augmented Images).
+    @Volatile private var nieuweAnkers: List<BeeldAnker>? = null
+    private var ankerIds: Map<String, String> = emptyMap()
+    private val laatsteBeeld = mutableMapOf<String, Long>()
+    private var configuratie: Config? = null
+
     // MARK: - ArBediening (hoofdthread)
 
     override fun zetLuisteraar(luisteraar: ArLuisteraar?) {
@@ -118,6 +141,13 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
         this.borden = this.borden + borden.map { it.positie to it.tekst }
         bordenVersie++
     }
+
+    override fun zetBeeldAnkers(ankers: List<BeeldAnker>) {
+        nieuweAnkers = ankers
+    }
+
+    /** Depth API (dieptebeeld uit beweging of een ToF-sensor): QR-codes en muren nauwkeuriger. */
+    override fun heeftDiepte(): Boolean = session?.isDepthModeSupported(Config.DepthMode.AUTOMATIC) == true
 
     override fun zetZichtbaar(index: Int, zichtbaar: Boolean) = synchronized(slot) {
         if (index in this.zichtbaar.indices) this.zichtbaar[index] = zichtbaar
@@ -151,6 +181,7 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
                         if (s.isDepthModeSupported(Config.DepthMode.AUTOMATIC)) depthMode = Config.DepthMode.AUTOMATIC
                     }
                     s.configure(config)
+                    configuratie = config
                 }
             } catch (e: Exception) {
                 // Installatie geweigerd, te oude ARCore, toestel toch niet geschikt…
@@ -177,6 +208,7 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
         session?.close()
         session = null
         scanner.close()
+        tekstLezer.close()
     }
 
     // MARK: - OpenGL (GL-thread)
@@ -255,11 +287,18 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
         val cam = Punt3(pose.tx(), pose.ty(), pose.tz())
         val z = pose.zAxis // de camera kijkt langs haar eigen -z
         val vloer = vloerHoogte(s, pose.ty())
-        hoofd.post { luisteraar?.opFrame(cam, -z[0], -z[2], vloer, goed) }
+        hoofd.post {
+            luisteraar?.opFrame(cam, -z[0], -z[2], vloer, goed)
+            tekstAan = luisteraar?.wilTekst() == true
+        }
 
+        laadAnkers(s)
         if (!goed) return
         verwerkWachtendeQr(frame, cam)
-        zoekQr(frame)
+        verwerkWachtendBord(frame, cam)
+        zoekBeeldAnkers(frame)
+        zoekBeelden(frame)
+        stuurMuren(s, cam)
 
         camera.getProjectionMatrix(projectie, 0, 0.05f, 100f)
         camera.getViewMatrix(zicht, 0)
@@ -398,10 +437,41 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
 
     // MARK: - QR-codes
 
-    /** Om de 0,2 s een camerabeeld naar ML Kit sturen (op de achtergrond). */
-    private fun zoekQr(frame: Frame) {
+    /**
+     * Om de 0,2 s een camerabeeld naar ML Kit sturen (op de achtergrond). Onderweg is elke derde beurt
+     * voor de deurbordjes (tekst), de rest voor QR-codes. Nooit twee tegelijk: ARCore geeft maar een paar beelden uit.
+     */
+    private fun zoekBeelden(frame: Frame) {
         val nu = System.currentTimeMillis()
         if (qrBezig || nu - laatsteAnalyse < 200) return
+        if (tekstAan && beurt++ % 3 == 2) zoekTekst(frame, nu) else zoekQr(frame, nu)
+    }
+
+    /** Tekst van deurbordjes: elke regel die de gedeelde code als lokaal herkent ("A.912" → A912). */
+    private fun zoekTekst(frame: Frame, nu: Long) {
+        val beeld = try { frame.acquireCameraImage() } catch (e: NotYetAvailableException) { return } catch (e: Exception) { return }
+        qrBezig = true
+        laatsteAnalyse = nu
+        tekstLezer.process(InputImage.fromMediaImage(beeld, 0))
+            .addOnSuccessListener { tekst ->
+                // Hoofdthread: deurbordId leest de toestand van de app.
+                val l = luisteraar ?: return@addOnSuccessListener
+                for (regel in tekst.textBlocks.flatMap { it.lines }) {
+                    val id = l.deurbordId(regel.text) ?: continue
+                    val doos = regel.boundingBox ?: continue
+                    val punten = mutableListOf(floatArrayOf(doos.exactCenterX(), doos.exactCenterY()))
+                    regel.cornerPoints?.takeIf { it.size == 4 }?.forEach { punten.add(floatArrayOf(it.x.toFloat(), it.y.toFloat())) }
+                    bordWacht = id to punten
+                    break
+                }
+            }
+            .addOnCompleteListener {
+                beeld.close()
+                qrBezig = false
+            }
+    }
+
+    private fun zoekQr(frame: Frame, nu: Long) {
         val beeld = try { frame.acquireCameraImage() } catch (e: NotYetAvailableException) { return } catch (e: Exception) { return }
         qrBezig = true
         laatsteAnalyse = nu
@@ -430,6 +500,27 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
     private fun verwerkWachtendeQr(frame: Frame, camera: Punt3) {
         val (id, punten) = qrWacht ?: return
         qrWacht = null
+        val uitkomst = meet(frame, camera, punten)
+        hoofd.post {
+            when (uitkomst) {
+                is QrMeting.Muur -> luisteraar?.opQr(id, uitkomst.positie, uitkomst.normaal)
+                QrMeting.Plat -> luisteraar?.opQrPlat(id)
+                QrMeting.TeVer -> luisteraar?.opQrTeVer(id)
+                QrMeting.Onbruikbaar -> Unit
+            }
+        }
+    }
+
+    /** Deurbordje: zelfde 3D-meting als een QR-code (midden + 4 hoeken van de tekstregel). */
+    private fun verwerkWachtendBord(frame: Frame, camera: Punt3) {
+        val (id, punten) = bordWacht ?: return
+        bordWacht = null
+        val uitkomst = meet(frame, camera, punten)
+        if (uitkomst is QrMeting.Muur) hoofd.post { luisteraar?.opDeurbord(id, uitkomst.positie, uitkomst.normaal) }
+    }
+
+    /** Punten in het camerabeeld (midden + eventueel 4 hoeken) → plaats en muurrichting (gedeelde beslissing). */
+    private fun meet(frame: Frame, camera: Punt3, punten: List<FloatArray>): QrMeting {
         val beeld = FloatArray(punten.size * 2)
         punten.forEachIndexed { i, p -> beeld[i * 2] = p[0]; beeld[i * 2 + 1] = p[1] }
         val scherm = FloatArray(beeld.size)
@@ -442,14 +533,93 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
         }
         // Zelfde beslissing als op de iPhone (gedeelde code, getest in QrPositieTest).
         val hoeken = treffers.drop(1).takeIf { h -> h.all { it != null } }?.filterNotNull() ?: emptyList()
-        val uitkomst = QrPositie.bepaal(camera, treffers[0], hoeken, enkelLiggend)
-        hoofd.post {
-            when (uitkomst) {
-                is QrMeting.Muur -> luisteraar?.opQr(id, uitkomst.positie, uitkomst.normaal)
-                QrMeting.Plat -> luisteraar?.opQrPlat(id)
-                QrMeting.TeVer -> luisteraar?.opQrTeVer(id)
-                QrMeting.Onbruikbaar -> Unit
+        return QrPositie.bepaal(camera, treffers[0], hoeken, enkelLiggend)
+    }
+
+    /**
+     * Verticale vlakken binnen 5 m → muren (midden, richting langs de muur, lengte), om de 0,5 s.
+     * De gedeelde code legt ze naast de gang op het plan om de richting en je plaats bij te sturen.
+     */
+    private fun stuurMuren(s: Session, camera: Punt3) {
+        val nu = System.currentTimeMillis()
+        if (nu - laatsteMuren < 500) return
+        laatsteMuren = nu
+        val muren = s.getAllTrackables(Plane::class.java)
+            .filter { it.trackingState == TrackingState.TRACKING && it.type == Plane.Type.VERTICAL && it.subsumedBy == null }
+            .mapNotNull { vlak -> muurVan(vlak) }
+            .filter { it.midden.vlakAfstand(camera) < 5f }
+        if (muren.isNotEmpty()) hoofd.post { luisteraar?.opMuren(muren) }
+    }
+
+    private fun muurVan(vlak: Plane): MuurVlak? {
+        val pose = vlak.centerPose
+        val n = pose.yAxis // normaal van het vlak
+        // Horizontaal langs de muur = omhoog × normaal.
+        var rx = n[2]; var rz = -n[0]
+        val l = kotlin.math.sqrt(rx * rx + rz * rz)
+        if (l < 0.5f) return null // geen echte muur (schuin vlak)
+        rx /= l; rz /= l
+        // Richting in het eigen stelsel van het vlak, dan de veelhoek erop projecteren: echte horizontale lengte.
+        val lokaal = pose.inverse().rotateVector(floatArrayOf(rx, 0f, rz))
+        val veelhoek = vlak.polygon
+        var min = Float.MAX_VALUE; var max = -Float.MAX_VALUE
+        veelhoek.rewind()
+        while (veelhoek.remaining() >= 2) {
+            val px = veelhoek.get(); val pz = veelhoek.get()
+            val d = px * lokaal[0] + pz * lokaal[2]
+            if (d < min) min = d
+            if (d > max) max = d
+        }
+        if (max <= min) return null
+        val midden = (min + max) / 2f
+        return MuurVlak(
+            Punt3(pose.tx() + rx * midden, pose.ty(), pose.tz() + rz * midden),
+            Punt3(rx, 0f, rz),
+            max - min,
+        )
+    }
+
+    /** Nieuwe foto's van bordjes in een ARCore-beelddatabank (enkel op de GL-thread). */
+    private fun laadAnkers(s: Session) {
+        val ankers = nieuweAnkers ?: return
+        nieuweAnkers = null
+        val config = configuratie ?: return
+        try {
+            val db = AugmentedImageDatabase(s)
+            val ids = mutableMapOf<String, String>()
+            for (a in ankers) {
+                val bitmap = BitmapFactory.decodeByteArray(a.beeld, 0, a.beeld.size) ?: continue
+                try {
+                    db.addImage(a.naam, bitmap, a.breedte)
+                    ids[a.naam] = a.knoopId
+                } catch (e: Exception) {
+                    Log.w(TAG, "Bordje ${a.naam} heeft te weinig herkenbare punten", e)
+                }
             }
+            config.augmentedImageDatabase = db
+            s.configure(config)
+            ankerIds = ids
+        } catch (e: Exception) {
+            Log.e(TAG, "Beeldankers niet geladen", e)
+        }
+    }
+
+    /** Herkende bordjes: hun pose geeft plaats en muurrichting (y-as van het beeld = uit de muur). */
+    private fun zoekBeeldAnkers(frame: Frame) {
+        if (ankerIds.isEmpty()) return
+        val nu = System.currentTimeMillis()
+        for (beeld in frame.getUpdatedTrackables(AugmentedImage::class.java)) {
+            if (beeld.trackingState != TrackingState.TRACKING || beeld.trackingMethod != AugmentedImage.TrackingMethod.FULL_TRACKING) continue
+            val id = ankerIds[beeld.name] ?: continue
+            if (nu - (laatsteBeeld[beeld.name] ?: 0L) < 3000) continue
+            laatsteBeeld[beeld.name] = nu
+            val pose = beeld.centerPose
+            val n = pose.yAxis
+            val l = kotlin.math.sqrt(n[0] * n[0] + n[2] * n[2])
+            if (l < 0.5f) continue // bordje ligt plat
+            val positie = Punt3(pose.tx(), pose.ty(), pose.tz())
+            val normaal = Punt3(n[0] / l, 0f, n[2] / l)
+            hoofd.post { luisteraar?.opBeeldAnker(id, positie, normaal) }
         }
     }
 

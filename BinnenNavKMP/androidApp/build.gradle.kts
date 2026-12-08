@@ -13,6 +13,7 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.arcore)
     implementation(libs.mlkit.barcode)
+    implementation(libs.mlkit.tekst)
 }
 
 android {

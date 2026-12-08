@@ -109,9 +109,12 @@ class RouteVolger(punten: List<Punt3>) {
         return atan2(vooruitX * dz - vooruitZ * dx, vooruitX * dx + vooruitZ * dz)
     }
 
-    /** Is chevron [i] zichtbaar vanaf de camera? Binnen 8 m en nog vóór de gebruiker. */
-    fun zichtbaar(i: Int, camera: Punt3): Boolean =
-        chevrons[i].positie.vlakAfstand(camera) < ZICHTBARE_AFSTAND && chevronBoog[i] > gebruikerBoog - 0.3f
+    /**
+     * Is chevron [i] zichtbaar vanaf de camera? Binnen [bereik] (hoogstens 8 m) en nog vóór de gebruiker.
+     * Verder dan 8 m tonen we nooit: een kleine richtingsfout wordt daar al een halve meter.
+     */
+    fun zichtbaar(i: Int, camera: Punt3, bereik: Float = ZICHTBARE_AFSTAND): Boolean =
+        chevrons[i].positie.vlakAfstand(camera) < kotlin.math.min(bereik, ZICHTBARE_AFSTAND) && chevronBoog[i] > gebruikerBoog - 0.3f
 
     /** Instructie vanaf een plaats op de route (ook zonder AR bruikbaar, met boog 0). */
     fun instructie(boog: Float): Instructie {

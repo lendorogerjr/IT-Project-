@@ -5,7 +5,9 @@ import UIKit
 import Vision
 import simd
 
-/// De iPhone-kant van de AR: ARKit-sessie, QR-codes lezen (Vision) en chevrons tekenen (RealityKit).
+/// De iPhone-kant van de AR: ARKit-sessie, QR-codes en deurbordjes lezen (Vision), muren en bordjes
+/// herkennen en chevrons tekenen (RealityKit). Met LiDAR (iPhone Pro) gebruiken we de dieptekaart en de
+/// 3D-mesh: nauwkeurigere QR-plaats, de vloer meteen, muren na een paar beelden en pijlen achter muren verborgen.
 /// Alle navigatielogica (uitlijning, route, zichtbaarheid) zit in Kotlin; dit bestand meet en tekent enkel.
 final class ArScherm: NSObject, IosAr, ARSessionDelegate {
     private var arView: ARView?
@@ -19,6 +21,21 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
     private var qrBezig = false
     private var laatsteAnalyse: TimeInterval = 0
     private let wachtrij = DispatchQueue(label: "be.ehb.binnennav.qr", qos: .userInitiated)
+    /// Onderweg is elke derde analyse voor deurbordjes (tekst) in plaats van QR-codes.
+    private var beurt = 0
+
+    /// LiDAR: dieptekaart per beeld (afstand in meter per pixel). Zonder LiDAR nil.
+    private let heeftLidar = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
+    private var configuratie: ARWorldTrackingConfiguration?
+
+    // Muren en vloer: niet elk beeld (de raycast en het overlopen van de vlakken kosten iets).
+    private var laatsteMuren: TimeInterval = 0
+    private var laatsteVloerStraal: TimeInterval = 0
+    private var vloerUitStraal: Float = .nan
+
+    // Foto's van bordjes (ARReferenceImage): naam → knoop-id, en wanneer laatst gemeld.
+    private var beeldIds: [String: String] = [:]
+    private var laatsteBeeld: [String: TimeInterval] = [:]
 
     private let armMesh = MeshResource.generateBox(size: SIMD3<Float>(0.07, 0.01, 0.32), cornerRadius: 0.005)
     private let chevronMateriaal: UnlitMaterial = {
@@ -39,13 +56,26 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
         view.scene.addAnchor(wortel)
 
         let configuratie = ARWorldTrackingConfiguration()
-        // Verticaal ook: de QR-code hangt op een muur, een gevonden muurvlak maakt zijn 3D-plaats nauwkeuriger.
+        // Verticaal ook: de QR-code hangt op een muur, een gevonden muurvlak maakt zijn 3D-plaats nauwkeuriger,
+        // en de muren van de gang sturen de richting bij (zie GangMatcher.muurCorrectie).
         configuratie.planeDetection = [.horizontal, .vertical]
-        // Met LiDAR (Pro-modellen): 3D-mesh van de ruimte, zodat muren de pijlen erachter verbergen.
-        if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
+        // Met LiDAR (Pro-modellen): 3D-mesh van de ruimte (met soort: vloer, muur…), zodat muren de pijlen
+        // erachter verbergen en raycasts het echte oppervlak raken. Vlakken worden dan ook veel sneller gevonden.
+        if ARWorldTrackingConfiguration.supportsSceneReconstruction(.meshWithClassification) {
+            configuratie.sceneReconstruction = .meshWithClassification
+        } else if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
             configuratie.sceneReconstruction = .mesh
+        }
+        if configuratie.sceneReconstruction != [] {
             view.environment.sceneUnderstanding.options.insert(.occlusion)
         }
+        // LiDAR-dieptekaart (afgevlakt over enkele beelden): 3D-plaats van QR-codes en bordjes zonder te gokken.
+        if ARWorldTrackingConfiguration.supportsFrameSemantics(.smoothedSceneDepth) {
+            configuratie.frameSemantics.insert(.smoothedSceneDepth)
+        } else if heeftLidar {
+            configuratie.frameSemantics.insert(.sceneDepth)
+        }
+        self.configuratie = configuratie
         view.session.delegate = self
 
         // Apple's eigen instructie ("beweeg je toestel…") tot de vloer gevonden is.
@@ -89,6 +119,29 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
         }
     }
 
+    func heeftDiepte() -> Bool { heeftLidar }
+
+    /// Foto's van bordjes als ARReferenceImage. De sessie loopt gewoon door (geen reset: zelfde wereldstelsel).
+    func zetBeeldAnkers(ankers: [BeeldAnker]) {
+        var beelden = Set<ARReferenceImage>()
+        var ids: [String: String] = [:]
+        for a in ankers {
+            let n = Int(a.beeld.size)
+            var bytes = [UInt8](repeating: 0, count: n)
+            for i in 0..<n { bytes[i] = UInt8(bitPattern: a.beeld.get(index: Int32(i))) }
+            guard let cg = UIImage(data: Data(bytes))?.cgImage else { continue }
+            let beeld = ARReferenceImage(cg, orientation: .up, physicalWidth: CGFloat(a.breedte))
+            beeld.name = a.naam
+            beelden.insert(beeld)
+            ids[a.naam] = a.knoopId
+        }
+        beeldIds = ids
+        guard let configuratie, let sessie = arView?.session, !beelden.isEmpty else { return }
+        configuratie.detectionImages = beelden
+        configuratie.maximumNumberOfTrackedImages = 1
+        sessie.run(configuratie)
+    }
+
     func zetZichtbaar(index: Int32, zichtbaar: Bool) {
         let i = Int(index)
         guard chevrons.indices.contains(i) else { return }
@@ -117,12 +170,82 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
         }
 
         luisteraar?.opFrame(camera: camera, vooruitX: vooruit.x, vooruitZ: vooruit.y,
-                            vloerY: vloerHoogte(frame), trackingGoed: goed)
+                            vloerY: vloerHoogte(frame, sessie: session), trackingGoed: goed)
         zoekQr(frame, sessie: session, trackingGoed: goed)
+        if goed { stuurMuren(frame) }
+    }
+
+    // MARK: - Bordjes (ARReferenceImage)
+
+    func session(_ session: ARSession, didAdd anchors: [ARAnchor]) { meldBeelden(anchors) }
+    func session(_ session: ARSession, didUpdate anchors: [ARAnchor]) { meldBeelden(anchors) }
+
+    /// Herkend bordje: het beeld ligt in het xz-vlak van het anker, de y-as wijst uit de muur (naar de gang).
+    private func meldBeelden(_ ankers: [ARAnchor]) {
+        let nu = Date().timeIntervalSince1970
+        for case let anker as ARImageAnchor in ankers where anker.isTracked {
+            guard let naam = anker.referenceImage.name, let id = beeldIds[naam] else { continue }
+            if nu - (laatsteBeeld[naam] ?? 0) < 3 { continue }
+            let t = anker.transform
+            let n = SIMD2<Float>(t.columns.1.x, t.columns.1.z)
+            guard simd_length(n) > 0.5 else { continue }   // bordje ligt plat
+            laatsteBeeld[naam] = nu
+            let r = simd_normalize(n)
+            luisteraar?.opBeeldAnker(knoopId: id,
+                                     positie: Punt3(x: t.columns.3.x, y: t.columns.3.y, z: t.columns.3.z),
+                                     normaal: Punt3(x: r.x, y: 0, z: r.y))
+        }
+    }
+
+    // MARK: - Muren
+
+    /// Verticale vlakken binnen 5 m → muren (midden, richting langs de muur, horizontale lengte), om de 0,5 s.
+    /// Met LiDAR vindt ARKit ze na een paar beelden, ook witte muren zonder textuur.
+    private func stuurMuren(_ frame: ARFrame) {
+        guard frame.timestamp - laatsteMuren >= 0.5 else { return }
+        laatsteMuren = frame.timestamp
+        let c = frame.camera.transform.columns.3
+        let camera = SIMD2<Float>(c.x, c.z)
+        let muren: [MuurVlak] = frame.anchors.compactMap { $0 as? ARPlaneAnchor }
+            .filter { $0.alignment == .vertical }
+            .compactMap { vlak -> MuurVlak? in
+                let t = vlak.transform
+                let normaal = SIMD3<Float>(t.columns.1.x, t.columns.1.y, t.columns.1.z)
+                // Horizontaal langs de muur = omhoog × normaal.
+                var r = SIMD3<Float>(normaal.z, 0, -normaal.x)
+                guard simd_length(r) > 0.5 else { return nil }
+                r = simd_normalize(r)
+                // Dezelfde richting in het stelsel van het vlak; de rand erop projecteren = echte lengte.
+                let lokaal = SIMD3<Float>(simd_dot(SIMD3(t.columns.0.x, t.columns.0.y, t.columns.0.z), r),
+                                          simd_dot(normaal, r),
+                                          simd_dot(SIMD3(t.columns.2.x, t.columns.2.y, t.columns.2.z), r))
+                let projecties = vlak.geometry.boundaryVertices.map { simd_dot($0, lokaal) }
+                guard let lo = projecties.min(), let hi = projecties.max(), hi > lo else { return nil }
+                let midden = SIMD3<Float>(t.columns.3.x, t.columns.3.y, t.columns.3.z) + r * ((lo + hi) / 2)
+                guard simd_distance(SIMD2(midden.x, midden.z), camera) < 5 else { return nil }
+                return MuurVlak(midden: Punt3(x: midden.x, y: midden.y, z: midden.z),
+                                richting: Punt3(x: r.x, y: 0, z: r.z), lengte: hi - lo)
+            }
+        if !muren.isEmpty { luisteraar?.opMuren(muren: muren) }
     }
 
     /// Hoogste horizontale vlak minstens 80 cm onder de camera (NaN = nog geen vloer).
-    private func vloerHoogte(_ frame: ARFrame) -> Float {
+    /// Nog geen vloervlak? Dan een straal recht naar beneden: met LiDAR raakt die meteen de echte vloer.
+    private func vloerHoogte(_ frame: ARFrame, sessie: ARSession) -> Float {
+        let vlak = vloerUitVlakken(frame)
+        if !vlak.isNaN { return vlak }
+        if frame.timestamp - laatsteVloerStraal >= 0.5 {
+            laatsteVloerStraal = frame.timestamp
+            let c = frame.camera.transform.columns.3
+            let straal = ARRaycastQuery(origin: SIMD3(c.x, c.y, c.z), direction: [0, -1, 0],
+                                        allowing: .estimatedPlane, alignment: .horizontal)
+            let y = sessie.raycast(straal).first.map { $0.worldTransform.columns.3.y } ?? .nan
+            vloerUitStraal = (y < c.y - 0.8) ? y : .nan
+        }
+        return vloerUitStraal
+    }
+
+    private func vloerUitVlakken(_ frame: ARFrame) -> Float {
         let cameraY = frame.camera.transform.columns.3.y
         let hoogtes = frame.anchors.compactMap { $0 as? ARPlaneAnchor }
             .filter { vlak in
@@ -140,6 +263,13 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
 
     private func zoekQr(_ frame: ARFrame, sessie: ARSession, trackingGoed: Bool) {
         guard trackingGoed, !qrBezig, frame.timestamp - laatsteAnalyse >= 0.2 else { return }
+        // Onderweg: om de beurt deurbordjes lezen (tekst), anders QR-codes.
+        let tekst = luisteraar?.wilTekst() == true
+        beurt += 1
+        if tekst && beurt % 3 == 0 {
+            zoekTekst(frame, sessie: sessie)
+            return
+        }
         qrBezig = true
         laatsteAnalyse = frame.timestamp
         // Nooit het ARFrame zelf vasthouden (blokkeert de camera), enkel wat we nodig hebben.
@@ -148,6 +278,7 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
         let intrinsics = frame.camera.intrinsics
         let breedte = Float(CVPixelBufferGetWidth(pixels))
         let hoogte = Float(CVPixelBufferGetHeight(pixels))
+        let diepte = Diepte(frame)
 
         wachtrij.async { [weak self] in
             let verzoek = VNDetectBarcodesRequest()
@@ -163,12 +294,64 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
                 self.qrBezig = false
                 guard let (id, w) = gevonden else { return }
                 let straal = { (p: CGPoint) in
-                    self.raak(p, transform: cameraTransform, k: intrinsics, breedte: breedte, hoogte: hoogte, sessie: sessie)
+                    self.raak(p, transform: cameraTransform, k: intrinsics, breedte: breedte, hoogte: hoogte,
+                              sessie: sessie, diepte: diepte)
                 }
                 self.verwerk(id: id,
                              midden: straal(CGPoint(x: w.boundingBox.midX, y: w.boundingBox.midY)),
                              hoeken: [w.topLeft, w.topRight, w.bottomRight, w.bottomLeft].compactMap(straal),
                              camera: SIMD3(cameraTransform.columns.3.x, cameraTransform.columns.3.y, cameraTransform.columns.3.z))
+            }
+        }
+    }
+
+    /// Deurbordjes: tekst in het beeld herkennen (Vision). Elke regel die de gedeelde code als lokaal op deze
+    /// verdieping herkent ("A.912" → A912) meten we zoals een QR-code: midden + 4 hoeken → plaats en muurrichting.
+    private func zoekTekst(_ frame: ARFrame, sessie: ARSession) {
+        qrBezig = true
+        laatsteAnalyse = frame.timestamp
+        let pixels = frame.capturedImage
+        let cameraTransform = frame.camera.transform
+        let intrinsics = frame.camera.intrinsics
+        let breedte = Float(CVPixelBufferGetWidth(pixels))
+        let hoogte = Float(CVPixelBufferGetHeight(pixels))
+        let diepte = Diepte(frame)
+
+        wachtrij.async { [weak self] in
+            let verzoek = VNRecognizeTextRequest()
+            verzoek.recognitionLevel = .accurate
+            verzoek.usesLanguageCorrection = false   // lokaalnummers zijn geen woorden
+            verzoek.minimumTextHeight = 0.015
+            // Het camerabeeld ligt liggend; rechtop gehouden toestel = beeld 90° gedraaid.
+            try? VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .right).perform([verzoek])
+            let regels = (verzoek.results ?? []).compactMap { w -> (String, VNRecognizedTextObservation)? in
+                guard let tekst = w.topCandidates(1).first?.string else { return nil }
+                return (tekst, w)
+            }
+
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.qrBezig = false
+                guard let luisteraar = self.luisteraar else { return }
+                // Hoofdthread: deurbordId leest de toestand van de app.
+                guard let (id, w) = regels.lazy.compactMap({ r in luisteraar.deurbordId(tekst: r.0).map { ($0, r.1) } }).first
+                else { return }
+                // Vision-coördinaten van het gedraaide beeld (.right) terug naar het liggende camerabeeld.
+                let terug = { (p: CGPoint) in CGPoint(x: 1 - p.y, y: p.x) }
+                let straal = { (p: CGPoint) in
+                    self.raak(terug(p), transform: cameraTransform, k: intrinsics, breedte: breedte, hoogte: hoogte,
+                              sessie: sessie, diepte: diepte)
+                }
+                let camera = SIMD3(cameraTransform.columns.3.x, cameraTransform.columns.3.y, cameraTransform.columns.3.z)
+                let punt = { (v: SIMD3<Float>) in Punt3(x: v.x, y: v.y, z: v.z) }
+                let uitkomst = QrPositie.shared.bepaal(
+                    camera: punt(camera),
+                    midden: straal(CGPoint(x: w.boundingBox.midX, y: w.boundingBox.midY)).map(punt),
+                    hoeken: [w.topLeft, w.topRight, w.bottomRight, w.bottomLeft].compactMap(straal).map(punt),
+                    middenOpLiggendVlak: false)
+                if let muur = uitkomst as? QrMetingMuur {
+                    luisteraar.opDeurbord(knoopId: id, positie: muur.positie, normaal: muur.normaal)
+                }
             }
         }
     }
@@ -190,11 +373,17 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
     }
 
     /// Straal door een punt van het camerabeeld (Vision-coördinaten) → 3D-punt op een geschat oppervlak.
+    /// Met LiDAR eerst de dieptekaart: die geeft de afstand tot het echte oppervlak, ook zonder gevonden vlak.
     private func raak(_ punt: CGPoint, transform: simd_float4x4, k: simd_float3x3,
-                      breedte: Float, hoogte: Float, sessie: ARSession) -> SIMD3<Float>? {
+                      breedte: Float, hoogte: Float, sessie: ARSession, diepte: Diepte?) -> SIMD3<Float>? {
         let px = Float(punt.x) * breedte
         let py = Float(1 - punt.y) * hoogte   // Vision: oorsprong linksonder
         let lokaal = SIMD4<Float>((px - k.columns.2.x) / k.columns.0.x, -(py - k.columns.2.y) / k.columns.1.y, -1, 0)
+        if let d = diepte?.afstand(u: px / breedte, v: py / hoogte) {
+            // Diepte = afstand langs de kijkas: punt in het camerastelsel = straal × diepte.
+            let p = transform * SIMD4<Float>(lokaal.x * d, lokaal.y * d, -d, 1)
+            return SIMD3(p.x, p.y, p.z)
+        }
         let w = transform * lokaal
         let oorsprong = SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z)
         let richting = simd_normalize(SIMD3(w.x, w.y, w.z))
@@ -273,5 +462,42 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
         tekstEntiteit.position = [-tekstMesh.bounds.center.x, -tekstMesh.bounds.center.y, 0.01]
         bord.addChild(tekstEntiteit)
         return bord
+    }
+}
+
+/// LiDAR-dieptekaart van één beeld (256 × 192, meter) met de betrouwbaarheid per pixel.
+/// Houdt enkel de pixelbuffers vast, niet het ARFrame (dat zou de camera ophouden).
+struct Diepte {
+    let kaart: CVPixelBuffer
+    let zekerheid: CVPixelBuffer?
+
+    init?(_ frame: ARFrame) {
+        guard let d = frame.smoothedSceneDepth ?? frame.sceneDepth else { return nil }
+        kaart = d.depthMap
+        zekerheid = d.confidenceMap
+    }
+
+    /// Diepte op een plaats van het camerabeeld (u, v van 0 tot 1, oorsprong linksboven); nil als onzeker.
+    func afstand(u: Float, v: Float) -> Float? {
+        guard (0...1).contains(u), (0...1).contains(v) else { return nil }
+        let b = CVPixelBufferGetWidth(kaart), h = CVPixelBufferGetHeight(kaart)
+        let x = min(b - 1, Int(u * Float(b))), y = min(h - 1, Int(v * Float(h)))
+        CVPixelBufferLockBaseAddress(kaart, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(kaart, .readOnly) }
+        guard let basis = CVPixelBufferGetBaseAddress(kaart) else { return nil }
+        let rij = basis.advanced(by: y * CVPixelBufferGetBytesPerRow(kaart)).assumingMemoryBound(to: Float32.self)
+        let d = rij[x]
+        if let zekerheid {
+            CVPixelBufferLockBaseAddress(zekerheid, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(zekerheid, .readOnly) }
+            if let zb = CVPixelBufferGetBaseAddress(zekerheid) {
+                let zx = min(CVPixelBufferGetWidth(zekerheid) - 1, x), zy = min(CVPixelBufferGetHeight(zekerheid) - 1, y)
+                let z = zb.advanced(by: zy * CVPixelBufferGetBytesPerRow(zekerheid)).assumingMemoryBound(to: UInt8.self)[zx]
+                // ARConfidenceLevel: 0 laag, 1 middel, 2 hoog. Laag = rand van een voorwerp of te ver: niet gebruiken.
+                if z < UInt8(ARConfidenceLevel.medium.rawValue) { return nil }
+            }
+        }
+        // LiDAR reikt ±5 m; verder of 0 = geen meting.
+        return (d > 0.1 && d < 5) ? d : nil
     }
 }

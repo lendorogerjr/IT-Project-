@@ -70,6 +70,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import be.ehb.binnennav.nav.Draai
+import be.ehb.binnennav.nav.Betrouwbaarheid
+import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
@@ -847,14 +849,52 @@ private fun ArNavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp) {
             Tussen(8.dp)
             Surface(shape = Rond, color = Color.Black.copy(alpha = 0.6f)) { Text(t.bewegen, color = Color.White, modifier = Modifier.padding(14.dp)) }
         }
-        // Na een tijd zonder QR-code verschuiven de pijlen: voorstellen om bij een deur te scannen.
-        if (model.herijkAdvies && model.trackingGoed && !model.vanRoute) {
+        Tussen(8.dp)
+        BetrouwbaarheidRij(model, t)
+        if (model.herkalibreren) {
+            // Wachten op een QR-code of deurbordje; die telt dan volledig, ook ver van de schatting.
+            Tussen(8.dp)
+            Surface(shape = Rond, color = Vlak.copy(alpha = 0.95f), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(color = Donker, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(t.herkalibrerenUitleg, color = Inkt, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { model.hulpOpen = true }) { Text(t.geenCodeInZicht, color = Donker) }
+                        TextButton(onClick = { model.stopHerkalibreren() }) { Text(t.annuleren, color = Donker, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+            }
+        } else if (model.herijkAdvies && model.trackingGoed && !model.vanRoute) {
+            // Plaats onzeker (lang geen code, of net na een trap): vragen om bij een deur te scannen.
             Tussen(8.dp)
             Surface(shape = Rond, color = Vlak.copy(alpha = 0.92f), modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Iconen.Deur, null, tint = Donker, modifier = Modifier.size(22.dp))
+                    Icon(if (model.naTrap) Iconen.Trap else Iconen.Deur, null, tint = Donker, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(10.dp))
-                    Text(t.herijkAdvies, color = Inkt, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (model.naTrap) t.naTrapScan else t.herijkAdvies, color = Inkt, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        // Korte bevestiging na elke herijking onderweg (QR-code, deurbordje).
+        var toonBijgesteld by remember { mutableStateOf(false) }
+        LaunchedEffect(model.bijgesteld) {
+            if (model.bijgesteld == 0) return@LaunchedEffect
+            toonBijgesteld = true
+            delay(2500)
+            toonBijgesteld = false
+        }
+        val soort = model.laatsteAnker
+        if (toonBijgesteld && soort != null) {
+            Tril(model.bijgesteld, HapticFeedbackType.Confirm)
+            Tussen(8.dp)
+            Surface(shape = Rond, color = Donker.copy(alpha = 0.92f), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(12.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Check, null, tint = LimoenFel, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(t.bijgesteld(soort), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -896,7 +936,11 @@ private fun ArNavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp) {
         }
         PlanKaart(
             model.graaf, model.startKnoop?.verdieping ?: doel.verdieping, model.route,
-            Modifier.fillMaxWidth().then(if (groteKaart) Modifier.weight(1f) else Modifier.height(170.dp)).clip(Rond).border(1.dp, Rand, Rond),
+            // Plaats onzeker: het kaartje wordt groter, als terugval voor de pijlen (die dan minder ver reiken).
+            Modifier.fillMaxWidth().then(
+                if (groteKaart) Modifier.weight(1f)
+                else Modifier.height(if (model.betrouwbaarheid == Betrouwbaarheid.laag) 250.dp else 170.dp)
+            ).clip(Rond).border(1.dp, Rand, Rond),
             positie = model.kaartPositie, richting = model.kaartRichting, volg = !groteKaart,
             afgelegd = model.afgelegd, knoppen = t.kaartKnoppen,
         )
@@ -915,6 +959,40 @@ private fun ArNavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp) {
             }
             Tussen(8.dp)
             Voortgang(model, t, Grijs)
+        }
+    }
+}
+
+/**
+ * Hoe zeker is je plaats? Gekleurd bolletje + tekst, en de knop "Herkalibreren" (wacht op de volgende
+ * QR-code of het volgende deurbordje en vertrouwt die dan volledig).
+ */
+@Composable
+private fun BetrouwbaarheidRij(model: NavModel, t: Teksten) {
+    val b = model.betrouwbaarheid
+    val kleur by animateColorAsState(
+        when (b) {
+            Betrouwbaarheid.goed -> Color(0xFF2E9E5B)
+            Betrouwbaarheid.matig -> Oranje
+            Betrouwbaarheid.laag -> Color(0xFFD64545)
+        }
+    )
+    Surface(shape = Rond, color = Color.Black.copy(alpha = 0.55f)) {
+        Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(12.dp).clip(CircleShape).background(kleur))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                t.betrouwbaarheid(b), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            Spacer(Modifier.width(4.dp))
+            if (!model.herkalibreren) {
+                TextButton(onClick = { model.herkalibreer() }) {
+                    Text(t.herkalibreren, color = LimoenFel, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                Spacer(Modifier.height(48.dp))
+            }
         }
     }
 }

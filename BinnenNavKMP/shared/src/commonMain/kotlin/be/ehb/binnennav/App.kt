@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import be.ehb.binnennav.model.AnkerLader
 import be.ehb.binnennav.model.GebouwLader
 import be.ehb.binnennav.nav.ArBediening
 import be.ehb.binnennav.nav.NavModel
@@ -59,6 +60,15 @@ fun App(platform: Platform) {
             model = NavModel(graaf, platform.ar, platform.lees, platform.bewaar).also {
                 // Eerste keer: welkomscherm (taal, student/docent, rolstoel, weergave).
                 if (it.eersteStart) it.toonTaalKeuze()
+            }
+            // Foto's van bordjes als extra AR-ankers (optioneel; zonder bestand of foto's gewoon niets).
+            platform.ar?.let { ar ->
+                runCatching {
+                    val ankers = AnkerLader.laad(Res.readBytes("files/ankers/ankers.json").decodeToString(), graaf) {
+                        Res.readBytes("files/ankers/$it")
+                    }
+                    if (ankers.isNotEmpty()) ar.zetBeeldAnkers(ankers)
+                }
             }
         } catch (e: Exception) {
             fout = e.message ?: e.toString()
