@@ -824,11 +824,12 @@ private fun NavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp, kop: Kop) {
         Tussen(12.dp)
         Voortgang(model, t)
         Tussen()
-        KaartVak(model, model.startKnoop?.verdieping ?: doel.verdieping, model.route, 220.dp)
-        Tussen()
+        // Uitleg vóór de kaart: op kleinere schermen viel hij anders net onder de rand (en de kaart vangt het vegen op).
         Text(if (tussen != null) o.kijkVoorJe else o.controleerDeur, color = Inkt, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         Tussen(4.dp)
         Uitleg(o.nietLive)
+        Tussen()
+        KaartVak(model, model.startKnoop?.verdieping ?: doel.verdieping, model.route, 220.dp)
     }
 }
 
