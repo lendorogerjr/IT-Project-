@@ -130,10 +130,10 @@ final class ArScherm: NSObject, IosAr, ARSessionDelegate {
             bord.position = SIMD3(b.positie.x, b.positie.y, b.positie.z)
             wortel.addChild(bord)
             naarCamera.append(bord)
-            borden.append(bord)
+            self.borden.append(bord)
         }
-        bordAan = Array(repeating: true, count: borden.count)
-        bordVerborgen = Array(repeating: false, count: borden.count)
+        bordAan = Array(repeating: true, count: self.borden.count)
+        bordVerborgen = Array(repeating: false, count: self.borden.count)
     }
 
     func zetBordZichtbaar(index: Int32, zichtbaar: Bool) {
