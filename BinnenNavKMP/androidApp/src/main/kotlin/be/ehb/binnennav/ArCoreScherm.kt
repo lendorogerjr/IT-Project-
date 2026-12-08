@@ -93,7 +93,7 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
         this.luisteraar = luisteraar
     }
 
-    override fun toonRoute(chevrons: List<Chevron>, doel: Punt3, doelNaam: String) = synchronized(slot) {
+    override fun toonRoute(chevrons: List<Chevron>, doel: Punt3, doelNaam: String): Unit = synchronized(slot) {
         this.chevrons = chevrons
         this.zichtbaar = BooleanArray(chevrons.size) { true }
         this.doel = doel
@@ -102,7 +102,7 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
         bordenVersie++
     }
 
-    override fun toonBorden(borden: List<Bord>) = synchronized(slot) {
+    override fun toonBorden(borden: List<Bord>): Unit = synchronized(slot) {
         this.borden = this.borden + borden.map { it.positie to it.tekst }
         bordenVersie++
     }
@@ -111,7 +111,7 @@ class ArCoreScherm(private val activity: Activity) : ArBediening, GLSurfaceView.
         if (index in this.zichtbaar.indices) this.zichtbaar[index] = zichtbaar
     }
 
-    override fun wis() = synchronized(slot) {
+    override fun wis(): Unit = synchronized(slot) {
         chevrons = emptyList()
         zichtbaar = BooleanArray(0)
         doel = null
