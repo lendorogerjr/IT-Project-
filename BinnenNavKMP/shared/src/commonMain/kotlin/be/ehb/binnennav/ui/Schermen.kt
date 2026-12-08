@@ -164,8 +164,11 @@ private class Kop(val o: Ontwerp, val instellingen: String, val onTaal: () -> Un
 
 private fun Graaf.plek(k: Knoop, o: Ontwerp): String {
     val blok = k.naam.firstOrNull()?.takeIf { it.isLetter() }?.uppercaseChar()
-    return (if (blok != null) "${o.gebouw} $blok · " else "") + naam(k.verdieping)
+    return (if (blok != null) "${o.gebouw} $blok · " else "") + o.vNaam(this, k.verdieping)
 }
+
+/** Verdiepingsnaam in de gekozen taal. */
+private fun Ontwerp.vNaam(graaf: Graaf, niveau: Int) = verdieping(niveau, graaf.naam(niveau))
 
 /**
  * Een volledig scherm zoals in Figma: kop, inhoud, onderaan één grote knop en een tekstlink.
@@ -208,7 +211,7 @@ private fun Pagina(
                 )
                 Spacer(Modifier.width(8.dp))
             }
-            Text("${kop.o.campus}  /  $kruimel", color = Grijs, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp)
+            Text("${kop.o.campus}  /  ${kruimel.uppercase()}", color = Grijs, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp)
         }
         Spacer(Modifier.height(16.dp))
         val vak = Modifier.weight(1f).fillMaxWidth()
@@ -259,13 +262,13 @@ private fun GroteKnop(tekst: String, actief: Boolean = true, actie: () -> Unit) 
 /** Kaartje van de plattegrond in een zachtgroen kader, zoals in het ontwerp. */
 @Composable
 private fun KaartVak(
-    model: NavModel, verdieping: Int, route: List<Knoop>, hoogte: Dp,
+    model: NavModel, o: Ontwerp, verdieping: Int, route: List<Knoop>, hoogte: Dp,
     positie: be.ehb.binnennav.model.Vec2? = null, richting: be.ehb.binnennav.model.Vec2? = null,
 ) {
     Box(Modifier.fillMaxWidth().height(hoogte).clip(Rond).background(Zacht).padding(8.dp)) {
         PlanKaart(model.graaf, verdieping, route, Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)), positie = positie, richting = richting)
         Text(
-            model.graaf.naam(verdieping), color = Grijs, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+            o.vNaam(model.graaf, verdieping), color = Grijs, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
                 .clip(RoundedCornerShape(8.dp)).background(Vlak.copy(alpha = 0.85f)).padding(horizontal = 8.dp, vertical = 4.dp),
         )
@@ -628,7 +631,7 @@ private fun BevestigScherm(model: NavModel, knoop: Knoop, t: Teksten, o: Ontwerp
         // van deze code verkeerd: een kwartslag draaien (per code onthouden) lost dat op.
         val metAr = model.heeftAr && model.kaartRichting != null
         KaartVak(
-            model, knoop.verdieping, listOf(knoop), if (metAr) 220.dp else 170.dp,
+            model, o, knoop.verdieping, listOf(knoop), if (metAr) 220.dp else 170.dp,
             positie = model.kaartPositie ?: knoop.positie, richting = model.kaartRichting,
         )
         if (metAr) {
@@ -694,7 +697,7 @@ private fun BestemmingScherm(model: NavModel, t: Teksten, o: Ontwerp, kop: Kop) 
         Tussen(12.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
             Chip(t.alle, verdieping == null) { verdieping = null; gekozen = null }
-            for (v in verdiepingen) Chip(model.graaf.naam(v), verdieping == v) { verdieping = if (verdieping == v) null else v; gekozen = null }
+            for (v in verdiepingen) Chip(o.vNaam(model.graaf, v), verdieping == v) { verdieping = if (verdieping == v) null else v; gekozen = null }
         }
         Tussen(16.dp)
         // Scrollen of een lokaal kiezen sluit het toetsenbord, zodat de knop "Route naar …" zichtbaar wordt.
@@ -744,7 +747,7 @@ private fun OverzichtScherm(model: NavModel, s: Scherm.Overzicht, t: Teksten, o:
                 Text(o.lopen(ov.minuten, ov.meter.toInt()), color = Inkt, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
                 Tussen(6.dp)
                 Text(
-                    if (ov.verdiepingWissels == 0) o.zelfdeVerdieping else o.via(ov.gebruiktLift, model.graaf.naam(s.doel.verdieping)),
+                    if (ov.verdiepingWissels == 0) o.zelfdeVerdieping else o.via(ov.gebruiktLift, o.vNaam(model.graaf, s.doel.verdieping)),
                     color = Inkt, fontSize = 16.sp,
                 )
             }
@@ -785,7 +788,7 @@ private fun OverzichtScherm(model: NavModel, s: Scherm.Overzicht, t: Teksten, o:
                         }
                         val actief = d.verdieping == gekozenVerdieping
                         Text(
-                            "${nr + 1}. ${model.graaf.naam(d.verdieping)} · ${d.meter.toInt()} m",
+                            "${nr + 1}. ${o.vNaam(model.graaf, d.verdieping)} · ${d.meter.toInt()} m",
                             color = if (actief) OpDonker else Donker, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                             modifier = Modifier.clip(CircleShape).background(if (actief) Donker else Zacht)
                                 .selectable(selected = actief, role = Role.Tab) { gekozenVerdieping = d.verdieping }
@@ -795,7 +798,7 @@ private fun OverzichtScherm(model: NavModel, s: Scherm.Overzicht, t: Teksten, o:
                 }
                 Tussen(8.dp)
             }
-            KaartVak(model, gekozenVerdieping, ov.route, 220.dp)
+            KaartVak(model, o, gekozenVerdieping, ov.route, 220.dp)
         }
     }
 }
@@ -808,7 +811,7 @@ private fun NavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp, kop: Kop) {
     val tussen = model.tussenDoel
     val lift = tussen?.soort == KnoopSoort.lift
     val i = model.instructie
-    val doelTekst = if (tussen != null) t.naarTrap(lift, model.graaf.naam(model.volgendeVerdieping ?: doel.verdieping)) else doel.naam
+    val doelTekst = if (tussen != null) t.naarTrap(lift, o.vNaam(model.graaf, model.volgendeVerdieping ?: doel.verdieping)) else doel.naam
     Pagina(
         kop, o.kOnderweg, onTerug = { model.terugNaarBestemming() },
         knop = (if (tussen != null) "${o.ikBenAanEinde}  →" else "${o.ikStaBij(doel.naam)}  ✓") to { model.handmatigAangekomen() },
@@ -829,7 +832,7 @@ private fun NavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp, kop: Kop) {
         Tussen(4.dp)
         Uitleg(o.nietLive)
         Tussen()
-        KaartVak(model, model.startKnoop?.verdieping ?: doel.verdieping, model.route, 220.dp)
+        KaartVak(model, o, model.startKnoop?.verdieping ?: doel.verdieping, model.route, 220.dp)
     }
 }
 
@@ -839,7 +842,7 @@ private fun NavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp, kop: Kop) {
 private fun ArNavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp) {
     val doel = model.doel ?: return
     val tussen = model.tussenDoel
-    val doelTekst = if (tussen != null) t.naarTrap(tussen.soort == KnoopSoort.lift, model.graaf.naam(model.volgendeVerdieping ?: doel.verdieping)) else doel.naam
+    val doelTekst = if (tussen != null) t.naarTrap(tussen.soort == KnoopSoort.lift, o.vNaam(model.graaf, model.volgendeVerdieping ?: doel.verdieping)) else doel.naam
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
         InstructieVak(model.instructie, doelTekst, t, etiket = if (model.stappen > 1) o.stap(model.stap, model.stappen) else null)
         // Tracking kwijt (te snel bewogen, witte muur, te donker): pijlen kunnen dan verschuiven.
@@ -924,7 +927,7 @@ private fun ArNavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp) {
 @Composable
 private fun WisselScherm(model: NavModel, s: Scherm.VerdiepingWissel, o: Ontwerp, kop: Kop, onHandmatig: () -> Unit) {
     val lift = s.via.soort == KnoopSoort.lift
-    val naar = model.graaf.naam(s.naarVerdieping)
+    val naar = o.vNaam(model.graaf, s.naarVerdieping)
     val inhoud: @Composable ColumnScope.() -> Unit = {
         if (model.stappen > 1) {
             Etiket(o.stap(model.stap, model.stappen))
