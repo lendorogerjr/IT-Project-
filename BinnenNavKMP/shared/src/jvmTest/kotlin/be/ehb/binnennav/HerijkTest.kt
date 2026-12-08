@@ -150,6 +150,9 @@ class HerijkTest {
     @Test
     fun betrouwbaarheidZaktMetDeAfstandEnHerstelt() {
         val m = onderweg()
+        // Nog geen camerabeeld = tracking nog niet goed = laag; vanaf het eerste goede beeld: goed.
+        assertEquals(Betrouwbaarheid.laag, m.betrouwbaarheid)
+        m.opFrame(Punt3(0f, 1.4f, 2f), 1f, 0f, 0f, true)
         assertEquals(Betrouwbaarheid.goed, m.betrouwbaarheid)
         wandel(m, 0.5f, 45f)   // ±45 m zonder code: 0,3 + 0,9 m
         assertEquals(Betrouwbaarheid.matig, m.betrouwbaarheid)
