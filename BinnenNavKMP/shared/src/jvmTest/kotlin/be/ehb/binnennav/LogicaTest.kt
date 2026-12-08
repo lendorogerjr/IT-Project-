@@ -158,7 +158,7 @@ class QrTest {
 
 /** Hele AR-keten zonder toestel: QR-scan → bevestigen → route → pijlen → vloer gecorrigeerd → aankomst. */
 class ArKetenTest {
-    private class NepAr : be.ehb.binnennav.nav.ArBediening {
+    class NepAr : be.ehb.binnennav.nav.ArBediening {
         var routes = mutableListOf<List<be.ehb.binnennav.nav.Chevron>>()
         override fun zetLuisteraar(luisteraar: be.ehb.binnennav.nav.ArLuisteraar?) {}
         override fun toonRoute(chevrons: List<be.ehb.binnennav.nav.Chevron>, doel: Punt3, doelNaam: String) { routes.add(chevrons) }
@@ -390,7 +390,7 @@ class LokalisatieTest {
     fun zonderArVerderAlsArCoreWeigert() {
         // Android: ARCore-installatie of camera geweigerd → app gaat verder zonder camera (handmatige start).
         val g = Graaf(listOf(Knoop("A", "A", KnoopSoort.lokaal, 0f, 0f, 0, Vec2(0f, 1f))), emptyList())
-        val m = be.ehb.binnennav.nav.NavModel(g, NepAr())
+        val m = be.ehb.binnennav.nav.NavModel(g, ArKetenTest.NepAr())
         assertTrue(m.heeftAr)
         m.opArNietBeschikbaar()
         assertTrue(!m.heeftAr)

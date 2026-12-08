@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
 
     private var ar: ArCoreScherm? = null
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         // Camera geweigerd: zonder AR verder (startpunt zelf kiezen), in plaats van een zwart scherm.
         if (grantResults.firstOrNull() == PackageManager.PERMISSION_DENIED) {

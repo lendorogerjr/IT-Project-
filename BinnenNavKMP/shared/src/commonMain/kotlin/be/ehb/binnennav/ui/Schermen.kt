@@ -86,6 +86,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import be.ehb.binnennav.model.RouteOverzicht
 import be.ehb.binnennav.model.Graaf
 import be.ehb.binnennav.model.Knoop
 import be.ehb.binnennav.model.KnoopSoort
@@ -313,7 +314,12 @@ private fun InstructieVak(i: Instructie?, doelTekst: String, t: Teksten, etiket:
 /** Resterende afstand + tijd en een voortgangsbalk (1,3 m/s, zoals het overzicht). */
 @Composable
 private fun Voortgang(model: NavModel, t: Teksten, kleur: Color = Inkt) {
-    val min = (model.resterend / 1.3f / 60f).toInt()
+    // Zelfde rekenwijze als het route-overzicht: 1,3 m/s + 30 s per verdieping, naar boven afgerond.
+    val verdiepingen = model.doel?.let { d -> model.startKnoop?.let { kotlin.math.abs(d.verdieping - it.verdieping) } } ?: 0
+    val seconden = kotlin.math.round(
+        model.resterend / RouteOverzicht.LOOPSNELHEID + verdiepingen * RouteOverzicht.SECONDEN_PER_VERDIEPING,
+    ).toInt()
+    val min = if (seconden < 60) 0 else (seconden + 59) / 60
     Text(t.nogMeter(afgerond(model.resterend)) + "  ·  " + (if (min == 0) t.minderDanMinuut else t.minuten(min)), color = kleur, fontSize = 16.sp)
     Tussen(10.dp)
     LinearProgressIndicator(
