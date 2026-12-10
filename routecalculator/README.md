@@ -15,6 +15,8 @@ Het project is in stappen opgebouwd. Elke zip is een volledig, werkend project; 
 | 8 | Uitvoer: route als png per verdieping, `route.txt` en `route.json` |
 | 9 | PDF-import: een CAD-plan rechtstreeks inlezen in plaats van met de hand te tekenen |
 | 10 | Automatische gangdetectie bij de PDF-import: geen AI, een netwerk van gangen wordt afgeleid uit het plan zelf |
+| 11 | Leesbare kaart bij veel lokalen (namen pas tonen bij voldoende zoom) + benoemde ruimtes (auditorium, zaal, agora, …) herkennen bij de PDF-import |
+| 12 | Benoemde ruimtes: nummer ook herkennen als het eronder staat (niet enkel ernaast op dezelfde regel) |
 
 ## Installeren en starten (Mac)
 
@@ -58,6 +60,10 @@ Zonder die pakketten werkt de PDF-import nog steeds, maar dan zonder automatisch
 
 Zoomen met het scrollwiel, schuiven met de rechtermuisknop, *Passend* toont het hele plan.
 **Bestand > Voorbeeld openen** laadt het testnetwerk (3 verdiepingen, 2 trappen, 1 lift).
+Namen van nodes verschijnen pas vanaf een bepaald zoomniveau (zoom in als je op een drukke kaart
+de naam van een specifiek lokaal niet ziet) — zo blijft *Passend* op een kaart met veel lokalen
+overzichtelijk in plaats van een kluwen van overlappende tekst. Een geselecteerde node toont zijn
+naam altijd, ook uitgezoomd.
 
 9. **Bestand > PDF-plan importeren…**: kies een vector-PDF uit het CAD-pakket. Per pagina (= verdieping) worden
    de lokaalnummers automatisch eindpunten, en herkende trappenhal-labels (bv. `II-2`) worden trappenhallen.
@@ -76,6 +82,24 @@ Zoomen met het scrollwiel, schuiven met de rechtermuisknop, *Passend* toont het 
     lokaal dat te ver van elk gangpunt ligt (bv. een andere vleugel) wordt niet automatisch gekoppeld — gebruik
     dan de bestaande "Verbinden"-werkwijze. Werkt alleen met numpy/scipy/scikit-image geïnstalleerd
     (`bash run.sh installeer`); ontbreken ze, dan valt de import terug op het gedrag van stap 9 (manueel tekenen).
+
+11. **Benoemde ruimtes bij de PDF-import**: niet elk lokaal heeft een nummer — grote zalen, auditoria,
+    een agora, een bibliotheek… staan op het plan vaak enkel met een woord. Die werden voorheen gemist
+    (geen cijfercode om te herkennen) of kwamen er verkeerd in (enkel een los cijfer, zonder het woord
+    ernaast). Een vaste lijst herkenbare woorden (`auditorium`, `aula`, `zaal`, `theaterzaal`,
+    `filmstudio`, `agora`, `refter`, `cafetaria`, `bibliotheek`, …) wordt nu ook als lokaal herkend, en
+    als er een los cijfer vlak naast staat (bv. "auditorium 1") wordt dat samengevoegd tot één naam.
+    Eigen woorden toevoegen kan via `"benoemdeRuimtes": [...]` in de instellingen (standaard de lijst
+    hierboven). Dit blijft een heuristiek: een ruimte zonder nummer én zonder bijpassend woord in de
+    lijst wordt nog altijd gemist — kijk de melding "benoemde ruimtes herkend" na in de editor.
+
+12. **Nummer ook onder het woord herkennen**: op sommige plannen staat het cijfer niet naast het
+    woord op dezelfde regel, maar eronder (bv. "auditorium" met daaronder los een "2"). Dat werd in
+    stap 11 nog gemist — enkel cijfers op dezelfde regel werden gekoppeld — waardoor meerdere
+    auditoria allemaal als kale "Auditorium" (zonder nummer) binnenkwamen en als duplicaat gemeld
+    werden. De koppeling houdt nu ook rekening met een cijfer net onder (of boven) het woord,
+    gecentreerd eronder. Resultaat op het echte voorbeeldplan: alle 4 auditoria krijgen nu hun eigen
+    nummer (1 t/m 4) in plaats van 2 van de 4.
 
 ## Pakketten
 

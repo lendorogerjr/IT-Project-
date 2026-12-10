@@ -37,6 +37,15 @@ except ImportError:
 
 LOKAAL = re.compile(r"^-?\d{1,4}[A-Za-z]{0,2}$")
 TRAPPENHAL = re.compile(r"^([IVXL]+)-(-?\d+)$")
+KORT_GETAL = re.compile(r"^\d{1,2}$")
+# Sommige ruimtes hebben geen lokaalnummer maar een woord als label (bv. "auditorium 1", "agora").
+# Die worden anders gemist (geen cijfercode om op te matchen) of verkeerd geïmporteerd (enkel het
+# losse cijfer ernaast, zonder het woord). Lijst is uitbreidbaar via instellingen["benoemdeRuimtes"].
+STANDAARD_BENOEMDE_RUIMTES = {
+    "auditorium", "aula", "theaterzaal", "zaal", "filmstudio", "agora", "refter", "cafetaria",
+    "bibliotheek", "mediatheek", "foyer", "inkomhal", "sportzaal", "turnzaal", "labo",
+    "onthaal", "directie", "leraarskamer", "personeelszaal", "wachtzaal",
+}
 TITEL_SLEUTELS = ("adres", "niveau", "schaal", "datum", "formaat", "meeteenheid", "basisplan", "campus")
 STANDAARD_UIT = ("hatch", "arcering", "dak", "aanzicht", "hoger gelegen", "inplanting", "isolatie", "meubilair")
 NIVEAUS = {
@@ -98,10 +107,63 @@ def verdieping_van(niveau, labels):
     return None
 
 
-def labels_van(pagina):
+def labels_van(pagina, benoemde_ruimtes=None):
+    ruimtewoorden = {w.lower() for w in (benoemde_ruimtes or STANDAARD_BENOEMDE_RUIMTES)}
     alle = spans(pagina)
     titel = titelhoek(alle)
-    lokalen, trappen, gezien = [], [], []
+    lokalen, trappen, benoemd, gezien = [], [], [], []
+
+    def buiten_titel(kader):
+        midden = pymupdf.Point((kader.x0 + kader.x1) / 2, (kader.y0 + kader.y1) / 2)
+        return titel is None or not titel.contains(midden)
+
+    # eerst: woord-labels zonder lokaalnummer (auditorium, zaal, agora, ...) opsporen en, als er
+    # een los kort cijfer vlak naast staat (zelfde regel), daarmee combineren tot bv. "Auditorium 1".
+    kandidaten = [(t, k) for t, k, _ in alle if t.strip(" .:").lower() in ruimtewoorden and buiten_titel(k)]
+    cijfers = [(t, k) for t, k, _ in alle if KORT_GETAL.match(t) and buiten_titel(k)]
+
+    def _paar_afstand(kader_w, kader_g):
+        """Hoe ver staat dit cijfer van het woord, als ze bij elkaar lijken te horen?
+        Twee opstellingen komen voor op de echte plannen: het cijfer naast het woord op
+        dezelfde regel (bv. "zaal 3"), of het cijfer op de regel eronder, gecentreerd onder
+        het woord (bv. "auditorium" met "2" eronder). Geeft None als geen van beide past."""
+        h = max(kader_w.height, kader_g.height, 1)
+        midden_w = pymupdf.Point((kader_w.x0 + kader_w.x1) / 2, (kader_w.y0 + kader_w.y1) / 2)
+        midden_g = pymupdf.Point((kader_g.x0 + kader_g.x1) / 2, (kader_g.y0 + kader_g.y1) / 2)
+        dx, dy = abs(midden_g.x - midden_w.x), abs(midden_g.y - midden_w.y)
+        if dy <= h * 1.2 and dx <= 14 * h:
+            return dx
+        breedte = max(kader_w.width, kader_g.width, h)
+        if dx <= breedte * 0.8 and dy <= h * 2.5:
+            return 1000 + dy  # scoort na elk paar op dezelfde regel, maar telt wel mee
+        return None
+
+    geconsumeerd = set()
+    for woord, kader_w in kandidaten:
+        midden_w = pymupdf.Point((kader_w.x0 + kader_w.x1) / 2, (kader_w.y0 + kader_w.y1) / 2)
+        beste, beste_afstand = None, None
+        for i, (getal, kader_g) in enumerate(cijfers):
+            if i in geconsumeerd:
+                continue
+            afstand = _paar_afstand(kader_w, kader_g)
+            if afstand is None:
+                continue
+            if beste_afstand is None or afstand < beste_afstand:
+                beste, beste_afstand = i, afstand
+        naam = woord.strip(" .:").capitalize()
+        if beste is not None:
+            geconsumeerd.add(beste)
+            naam = f"{naam} {cijfers[beste][0]}"
+            gm = pymupdf.Point((cijfers[beste][1].x0 + cijfers[beste][1].x1) / 2,
+                                (cijfers[beste][1].y0 + cijfers[beste][1].y1) / 2)
+            midden_w = pymupdf.Point((midden_w.x + gm.x) / 2, (midden_w.y + gm.y) / 2)
+        benoemd.append((naam, midden_w))
+        gezien.append((woord, midden_w))
+    for i, (getal, kader_g) in enumerate(cijfers):
+        if i in geconsumeerd:
+            midden_g = pymupdf.Point((kader_g.x0 + kader_g.x1) / 2, (kader_g.y0 + kader_g.y1) / 2)
+            gezien.append((getal, midden_g))
+
     # vleugels: losse hoofdletters die veel groter zijn dan de lokaalnummers (A, B, C, D op het plan)
     hoogtes = sorted(k.height for t, k, _ in alle if LOKAAL.match(t))
     gewoon = hoogtes[len(hoogtes) // 2] if hoogtes else 0
@@ -119,7 +181,7 @@ def labels_van(pagina):
             trappen.append((m.group(1), midden))
         elif LOKAAL.match(tekst) and len(tekst) >= 2:
             lokalen.append((tekst, midden))
-    return alle, lokalen, trappen, blokken
+    return alle, lokalen, trappen, blokken, benoemd
 
 
 def blok_van(punt, blokken):
@@ -343,13 +405,13 @@ def info(pdf):
     doc = pymupdf.open(pdf)
     paginas = []
     for p in doc:
-        alle, lokalen, trappen, blokken = labels_van(p)
+        alle, lokalen, trappen, blokken, benoemd = labels_van(p)
         niveau = waarde(alle, "niveau")
         schaal = waarde(alle, "schaal")
         v = verdieping_van(niveau, lokalen)
         paginas.append({
             "nr": p.number, "niveau": niveau or "", "verdieping": v, "schaal": schaal or "",
-            "lokalen": len(lokalen), "trappenhallen": len(trappen), "vleugels": "".join(sorted(b[0] for b in blokken)),
+            "lokalen": len(lokalen) + len(benoemd), "trappenhallen": len(trappen), "vleugels": "".join(sorted(b[0] for b in blokken)),
             "importeren": v is not None and len(lokalen) > 0,
         })
     namen = sorted({v["name"] for v in doc.get_ocgs().values()})
@@ -385,7 +447,7 @@ def maak(pdf, uitmap, inst):
         if any(pl["verdieping"] == v for pl in plannen):
             meldingen.append(f"Pagina {keuze['nr']}: verdieping {v} komt al voor, overgeslagen.")
             continue
-        alle, lokalen, trappen, blokken = labels_van(p)
+        alle, lokalen, trappen, blokken, benoemd = labels_van(p, inst.get("benoemdeRuimtes"))
         met_vleugel = inst.get("vleugels", True) and len(blokken) >= 2
         zoom = dpi / 72.0
         pix = p.get_pixmap(dpi=dpi)
@@ -417,6 +479,19 @@ def maak(pdf, uitmap, inst):
                 "naam": tekst if teller[tekst] == 1 else f"{tekst} ({teller[tekst]})",
                 "toegang": profielen, "gesloten": False,
             })
+        # benoemde ruimtes (auditorium, zaal, agora, ...) hebben geen lokaalnummer en dus geen
+        # vleugelletter nodig: de naam zelf is al duidelijk genoeg.
+        for tekst, punt in benoemd:
+            teller[tekst] = teller.get(tekst, 0) + 1
+            x, y = px(punt)
+            nodes.append({
+                "id": f"{v}_lok{len([n for n in nodes if n['verdieping'] == v and n['type'] == 'EINDPUNT']) + 1}",
+                "gebouw": gebouw, "type": "EINDPUNT", "verdieping": v, "x": x, "y": y,
+                "naam": tekst if teller[tekst] == 1 else f"{tekst} ({teller[tekst]})",
+                "toegang": profielen, "gesloten": False,
+            })
+        if benoemd:
+            meldingen.append(f"Verdieping {v}: {len(benoemd)} benoemde ruimtes herkend zonder lokaalnummer (bv. auditorium, zaal, agora) — kijk de namen na.")
         if inst.get("trappenhallen", True):
             for i, (romeins, punt) in enumerate(trappen, 1):
                 x, y = px(punt)
