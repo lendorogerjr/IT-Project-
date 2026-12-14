@@ -5,7 +5,7 @@ Het project is in stappen opgebouwd. Elke zip is een volledig, werkend project; 
 
 | Stap | Inhoud |
 |---|---|
-| 1 | Opzet: calculator, bouwen met `run.sh`, testen |
+| 1 | Opzet: calculator, bouwen met `run.sh` |
 | 2 | Editor, basisopmaak: venster, werkbalk, lijst, kaart, tabbladen, statusbalk |
 | 3 | Opmaak van de editor: stijl, symbolen, legende |
 | 4 | Kaarten inladen: plannen, afbeelding, schaal, zoomen, opslaan en openen |
@@ -22,10 +22,11 @@ Het project is in stappen opgebouwd. Elke zip is een volledig, werkend project; 
 ```
 brew install openjdk kotlin
 bash run.sh          # de interface starten
-bash run.sh test     # de testen draaien
 ```
 
 De eerste keer bouwen duurt een halve minuut. In VS Code kan het ook via Terminal > Taak uitvoeren.
+De taak **Interface starten** bouwt de huidige bronbestanden bij elke start opnieuw. Een geopende kaart met
+0 verbonden lokalen vraagt of het gangennet opnieuw uit de plan-afbeeldingen moet worden opgebouwd.
 
 Voor de PDF-import is Python nodig (eenmalig, los van de Kotlin-build):
 
@@ -49,7 +50,11 @@ Zonder die pakketten werkt de PDF-import nog steeds, maar dan zonder automatisch
      (bv. `Trap A`), dan worden de verdiepingen automatisch verbonden. Een trap is standaard niet voor `rolstoel`.
 4. **Verbinden**: klik twee nodes; twee verbonden nodes aanklikken wist de verbinding.
    Tussen gebouwen: ingang aanklikken, ander plan kiezen, andere ingang aanklikken, afstand in meter ingeven.
-5. **Selecteren**: node verslepen, eigenschappen aanpassen in het tabblad *Node*. Delete verwijdert.
+5. **Selecteren**: node verslepen, eigenschappen aanpassen in het tabblad *Node*. De filterbare lijst bovenaan
+   toont lokaalnodes en benoemde nodes; kies *Alles* voor de automatische routepunten. Vul bij een eindpunt
+   het lokaalnummer in en optioneel een alias. Geef lokalen die samen één bestemming zijn dezelfde alias
+   (bv. meerdere lokalen met alias `Refter`); die verschijnen als één bestemming in de routelijst.
+   Delete verwijdert de geselecteerde node.
 6. **Controleer**: meldt fouten zoals een eindpunt zonder naam of met twee verbindingen, een plan zonder schaal
    of losse delen van het netwerk.
 7. **Route**: kies vertrek, bestemming en profiel, klik *Bereken route*. *Geselecteerde node* neemt de node die je
@@ -57,7 +62,9 @@ Zonder die pakketten werkt de PDF-import nog steeds, maar dan zonder automatisch
 8. **Exporteer route…**: per verdieping een png met de route en genummerde stappen, `route.txt` met dezelfde
    nummers, en `route.json` met alle nodes in volgorde (voor de pijlen in de latere app).
 
-Zoomen met het scrollwiel, schuiven met de rechtermuisknop, *Passend* toont het hele plan.
+Zoomen met het scrollwiel of de knoppen `+`/`−`; de pijltjes schuiven de kaart en *Passend* toont
+het hele plan. Kaarten met automatisch gegenereerde nodes tonen die automatisch bij het openen;
+zet *Toon gangennet* uit als het plan te druk wordt.
 **Bestand > Voorbeeld openen** laadt het testnetwerk (3 verdiepingen, 2 trappen, 1 lift).
 Namen van nodes verschijnen pas vanaf een bepaald zoomniveau (zoom in als je op een drukke kaart
 de naam van een specifiek lokaal niet ziet) — zo blijft *Passend* op een kaart met veel lokalen
@@ -72,15 +79,30 @@ naam altijd, ook uitgezoomd.
    **Vereist eenmalig `bash run.sh installeer`** (zie hierboven).
 
 10. **Automatische gangdetectie** (aan te vinken bij het importeren, standaard aan): naast de lokalen en trappen
-    wordt ook een netwerk van gangen afgeleid uit de plattegrond zelf — geen AI, puur beeldverwerking op de
-    gerenderde kaart. De vrije vloeroppervlakte (alles behalve muren) wordt uitgedund tot een lijnenskelet;
-    kruispunten en uiteinden daarvan worden gangpunten, en elk lokaal/elke trap wordt automatisch verbonden met
-    het dichtstbijzijnde gangpunt. Resultaat: je hoeft normaal geen gangen meer met de hand te tekenen.
-    Dit is een heuristiek op basis van het plan-beeld, geen echte CAD-interpretatie: controleer zeker drukke of
-    complexe zones in de editor (grote zalen, nauwe gangen, trappenhallen) en teken zelf bij waar nodig. Een
-    lokaal dat te ver van elk gangpunt ligt (bv. een andere vleugel) wordt niet automatisch gekoppeld — gebruik
-    dan de bestaande "Verbinden"-werkwijze. Werkt alleen met numpy/scipy/scikit-image geïnstalleerd
-    (`bash run.sh installeer`); ontbreken ze, dan valt de import terug op het gedrag van stap 9 (manueel tekenen).
+    worden muren gebruikt om afzonderlijke ruimtes en deuropeningen af te leiden. Deurpunten verbinden een
+    lokaalruimte met een gedeelde ruimte; gedeelde ruimtes met meerdere uitgangen worden als gang behandeld en
+    krijgen elk een eigen centraal lijnenskelet. De witte achtergrond buiten het gebouw wordt uitgesloten.
+    Kleine lokaalruimtes verbinden rechtstreeks met hun deur als dat muurvrij kan; extra routepunten komen alleen
+    waar de veilige route een bocht nodig heeft.
+    Trappen en liften sluiten aan op de gangruimte waarin ze liggen, zodat de bestaande verbinding tussen
+    verdiepingen behouden blijft. Een aansluiting wordt alleen gemaakt als er een veilige route over de
+    gedetecteerde vrije vloer is; twijfelgevallen blijven los en verschijnen als melding, niet als lijn door
+    een muur. Dit is beeldherkenning, geen echte CAD-interpretatie: controleer de automatische deuren en
+    ganglijnen in de editor en teken waar nodig handmatig bij. Na wijzigingen aan de importer moet een kaart
+    opnieuw uit de originele PDF worden geïmporteerd; een eerder opgeslagen kaart wordt niet vanzelf aangepast.
+    Werkt alleen met numpy/scipy/scikit-image geïnstalleerd (`bash run.sh installeer`); ontbreken ze, dan valt
+    de import terug op het gedrag van stap 9 (manueel tekenen). Als een gang niet betrouwbaar kan worden afgeleid,
+    is de veilige fallback: plaats `DEUR`-nodes bij uitgangen, teken de centrale ganglijn met `ROUTE`-nodes en
+    verbind ze handmatig. De importer tekent dan geen gokroute door een muur of buitenruimte.
+    Voor een bestaande kaart: kies **Kaart > Herbouw: detecteer deuren en ingangen automatisch**. De editor
+    leest de plan-afbeeldingen opnieuw, maakt `DEUR`-nodes op herkende interne openingen en `INGANG`-nodes
+    aan de buitenzijde van herkende buitendeuren, en schrijft een aparte `-herbouwd.json`-kaart. Het
+    oorspronkelijke bestand blijft behouden. De afbeelding wordt naar dezelfde detectieresolutie als bij PDF-import
+    genormaliseerd, zodat bestaande kaarten dezelfde deurmaten gebruiken. De detectie gebruikt de rasterafbeelding van
+    muren en openingen;
+    controleer het resultaat, want scan- en CAD-lijnstijlen kunnen verschillen. Verdiepingen waarvoor geen
+    veilig nieuw netwerk kan worden gemaakt of geen enkel lokaal veilig aansluit, behouden hun bestaande netwerk
+    en worden als mislukte herbouw gemeld.
 
 11. **Benoemde ruimtes bij de PDF-import**: niet elk lokaal heeft een nummer — grote zalen, auditoria,
     een agora, een bibliotheek… staan op het plan vaak enkel met een woord. Die werden voorheen gemist

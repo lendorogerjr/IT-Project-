@@ -4,16 +4,9 @@
     {
       "label": "Interface starten",
       "type": "shell",
-      "command": "bash run.sh",
+      "command": "bash run.sh herbouw",
+      "options": { "cwd": "${workspaceFolder}" },
       "group": { "kind": "build", "isDefault": true },
-      "presentation": { "reveal": "always", "panel": "shared", "clear": true },
-      "problemMatcher": []
-    },
-    {
-      "label": "Tests draaien",
-      "type": "shell",
-      "command": "bash run.sh test",
-      "group": { "kind": "test", "isDefault": true },
       "presentation": { "reveal": "always", "panel": "shared", "clear": true },
       "problemMatcher": []
     }

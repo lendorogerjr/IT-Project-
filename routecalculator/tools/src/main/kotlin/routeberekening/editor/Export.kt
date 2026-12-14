@@ -98,7 +98,7 @@ object Export {
         }
         // naam van start en bestemming
         for (n in listOf(route.first(), route.last()))
-            if (project.opPlan(n, plan)) Tekenaar.label(g, n.naam ?: n.id, n.x + straal * 2.5, n.y + straal * 0.6, straal * 1.8)
+            if (project.opPlan(n, plan)) Tekenaar.label(g, n.alias ?: n.naam ?: n.id, n.x + straal * 2.5, n.y + straal * 0.6, straal * 1.8)
         g.transform = vorm
         g.dispose()
         return img
@@ -114,7 +114,7 @@ object Export {
             "afstandMeter" to r2(routeAfstand(project, r)),
             "nodes" to r.nodes.mapIndexed { i, n ->
                 linkedMapOf(
-                    "sleutel" to n.sleutel, "naam" to n.naam, "type" to n.type.name,
+                    "sleutel" to n.sleutel, "naam" to n.naam, "alias" to n.alias, "type" to n.type.name,
                     "gebouw" to n.gebouw, "verdieping" to n.verdieping,
                     "x" to r2(n.x), "y" to r2(n.y),
                     "xPixel" to r2(route[i].x), "yPixel" to r2(route[i].y)

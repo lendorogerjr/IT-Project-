@@ -16,7 +16,9 @@ class ENode(
     var y: Double,
     var naam: String? = null,
     val toegang: MutableSet<String> = mutableSetOf(),
-    var gesloten: Boolean = false
+    var gesloten: Boolean = false,
+    var alias: String? = null,
+    var automatisch: Boolean = false
 ) {
     val sleutel: String get() = "$gebouw/$id"
 }
@@ -38,7 +40,10 @@ fun Project.aantalVerbindingen(n: ENode) = verbindingen.count { it.raakt(n.sleut
 
 fun Project.nodeLabel(n: ENode): String {
     val meerdereGebouwen = plannen.map { it.gebouw }.distinct().size > 1
-    return "${n.naam ?: n.id}  (${if (meerdereGebouwen) "${n.gebouw}, " else ""}verdieping ${n.verdieping})"
+    val titel = if (n.type == NodeType.EINDPUNT) {
+        listOf(n.alias, n.naam ?: n.id).filterNotNull().filter { it.isNotBlank() }.distinct().joinToString(" — ")
+    } else n.alias ?: n.naam ?: n.id
+    return "$titel  (${if (meerdereGebouwen) "${n.gebouw}, " else ""}verdieping ${n.verdieping})"
 }
 
 /** Heeft de node een verbinding naar een ander plan (trap, lift of ander gebouw)? */
@@ -93,12 +98,15 @@ fun Project.verbindTrappenEnLiften(): Int {
 fun tekenNode(g: Graphics2D, n: ENode, r: Double) = Tekenaar.node(g, n.type, n.x, n.y, r, n.gesloten)
 
 /** Tekent de verbindingen die volledig op dit plan liggen. */
-fun tekenVerbindingen(g: Graphics2D, project: Project, plan: Plan, kleur: Color, dikte: Double) {
+fun tekenVerbindingen(
+    g: Graphics2D, project: Project, plan: Plan, kleur: Color, dikte: Double, toonAutomatischeGangen: Boolean = true
+) {
     g.color = kleur
     g.stroke = BasicStroke(dikte.toFloat(), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
     for (v in project.verbindingen) {
         val a = project.node(v.van) ?: continue
         val b = project.node(v.naar) ?: continue
+        if (!toonAutomatischeGangen && (a.automatisch || b.automatisch)) continue
         if (project.opPlan(a, plan) && project.opPlan(b, plan)) g.draw(Line2D.Double(a.x, a.y, b.x, b.y))
     }
 }

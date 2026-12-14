@@ -15,7 +15,8 @@ import javax.swing.JTextArea
 import javax.swing.border.EmptyBorder
 import kotlin.math.hypot
 
-class Keuze(val node: ENode, private val tekst: String) {
+class Keuze(val nodes: List<ENode>, private val tekst: String) {
+    val node get() = nodes.first()
     override fun toString() = tekst
 }
 
@@ -61,19 +62,38 @@ class RoutePaneel(private val app: Hoofdvenster) : JPanel(BorderLayout()) {
     private fun kiesbaar(n: ENode) = n.type == NodeType.EINDPUNT || n.type == NodeType.INGANG || !n.naam.isNullOrBlank()
 
     fun vernieuw() {
-        val s = (start.selectedItem as? Keuze)?.node?.sleutel
-        val d = (doel.selectedItem as? Keuze)?.node?.sleutel
+        val s = (start.selectedItem as? Keuze)?.nodes?.map { it.sleutel }?.toSet()
+        val d = (doel.selectedItem as? Keuze)?.nodes?.map { it.sleutel }?.toSet()
         val p = profiel.selectedItem as? String
-        val keuzes = app.project.nodes.filter(::kiesbaar)
-            .sortedWith(compareBy({ it.type != NodeType.EINDPUNT }, { it.naam ?: it.id }, { it.verdieping }))
-            .map { Keuze(it, app.project.nodeLabel(it)) }
+        val keuzes = keuzes()
         start.model = DefaultComboBoxModel(keuzes.toTypedArray())
         doel.model = DefaultComboBoxModel(keuzes.toTypedArray())
-        keuzes.firstOrNull { it.node.sleutel == s }?.let { start.selectedItem = it }
-        keuzes.firstOrNull { it.node.sleutel == d }?.let { doel.selectedItem = it }
+        keuzes.firstOrNull { it.nodes.map { n -> n.sleutel }.toSet() == s }
+            ?.let { start.selectedItem = it }
+            ?: keuzes.firstOrNull { choice -> choice.nodes.any { it.sleutel in s.orEmpty() } }
+                ?.let { start.selectedItem = it }
+        keuzes.firstOrNull { it.nodes.map { n -> n.sleutel }.toSet() == d }
+            ?.let { doel.selectedItem = it }
+            ?: keuzes.firstOrNull { choice -> choice.nodes.any { it.sleutel in d.orEmpty() } }
+                ?.let { doel.selectedItem = it }
             ?: keuzes.getOrNull(1)?.let { if (d == null) doel.selectedItem = it }
         profiel.model = DefaultComboBoxModel(app.project.profielen.toTypedArray())
         if (p != null && p in app.project.profielen) profiel.selectedItem = p
+    }
+
+    private fun keuzes(): List<Keuze> {
+        val nodes = app.project.nodes.filter(::kiesbaar)
+        val gegroepeerde = nodes.filter { it.type == NodeType.EINDPUNT && !it.alias.isNullOrBlank() }
+            .groupBy { it.gebouw to it.alias!!.trim().lowercase() }
+        val groepen = gegroepeerde.map { (_, groep) ->
+            val label = groep.first().alias!!.trim()
+            val lokalen = groep.map { it.naam ?: it.id }.distinct().sorted().joinToString(", ")
+            val verdiepingen = groep.map { it.verdieping }.distinct().sorted().joinToString(", ")
+            Keuze(groep, "$label — $lokalen (verdieping $verdiepingen)")
+        }
+        val enkel = nodes.filter { it.type != NodeType.EINDPUNT || it.alias.isNullOrBlank() }
+            .map { Keuze(listOf(it), app.project.nodeLabel(it)) }
+        return (groepen + enkel).sortedBy { it.toString().lowercase() }
     }
 
     private fun kiesSelectie(veld: JComboBox<Keuze>) {
@@ -82,8 +102,8 @@ class RoutePaneel(private val app: Hoofdvenster) : JPanel(BorderLayout()) {
             return
         }
         val model = veld.model as DefaultComboBoxModel<Keuze>
-        val bestaand = (0 until model.size).map { model.getElementAt(it) }.firstOrNull { it.node === n }
-        val keuze = bestaand ?: Keuze(n, app.project.nodeLabel(n)).also { model.addElement(it) }
+        val bestaand = (0 until model.size).map { model.getElementAt(it) }.firstOrNull { choice -> choice.nodes.any { it === n } }
+        val keuze = bestaand ?: Keuze(listOf(n), app.project.nodeLabel(n)).also { model.addElement(it) }
         veld.selectedItem = keuze
     }
 
@@ -95,7 +115,7 @@ class RoutePaneel(private val app: Hoofdvenster) : JPanel(BorderLayout()) {
             uitvoer.text = "Kies een vertrek, een bestemming en een profiel."
             return
         }
-        uitvoer.text = app.berekenRoute(a.node, b.node, p)
+        uitvoer.text = app.berekenRoute(a.nodes.toSet(), b.nodes.toSet(), p)
         uitvoer.caretPosition = 0
         exporteer.isEnabled = app.laatsteRoute != null
     }

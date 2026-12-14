@@ -151,7 +151,8 @@ fun formulier(vararg delen: Any): JPanel {
     for (i in delen.indices step 2) {
         c.gridy = i / 2
         c.gridx = 0; c.weightx = 0.0; c.fill = GridBagConstraints.NONE; c.anchor = GridBagConstraints.NORTHWEST
-        p.add(JLabel(delen[i] as String), c)
+        val label = delen[i]
+        p.add(if (label is Component) label else JLabel(label as String), c)
         c.gridx = 1; c.weightx = 1.0; c.fill = GridBagConstraints.HORIZONTAL
         p.add(delen[i + 1] as Component, c)
     }

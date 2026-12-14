@@ -37,7 +37,8 @@ class Project {
             "nodes" to nodes.map { n ->
                 linkedMapOf(
                     "id" to n.id, "gebouw" to n.gebouw, "type" to n.type.name, "verdieping" to n.verdieping,
-                    "x" to afronden(n.x), "y" to afronden(n.y), "naam" to n.naam,
+                    "x" to afronden(n.x), "y" to afronden(n.y), "naam" to n.naam, "alias" to n.alias,
+                    "automatisch" to n.automatisch,
                     "toegang" to profielen.filter { it in n.toegang }, "gesloten" to n.gesloten
                 )
             },
@@ -89,7 +90,9 @@ class Project {
                     (o["verdieping"] as Double).toInt(), o["x"] as Double, o["y"] as Double,
                     o["naam"] as? String,
                     (o["toegang"] as? List<*>)?.map { it.toString() }?.toMutableSet() ?: p.profielen.toMutableSet(),
-                    o["gesloten"] as? Boolean ?: false
+                    o["gesloten"] as? Boolean ?: false,
+                    o["alias"] as? String,
+                    o["automatisch"] as? Boolean ?: false
                 )
             }
             for (o in root["verbindingen"] as? List<*> ?: emptyList<Any>()) {

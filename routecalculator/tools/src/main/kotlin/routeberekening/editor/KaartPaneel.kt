@@ -16,6 +16,7 @@ import java.awt.event.MouseWheelEvent
 import java.awt.geom.Ellipse2D
 import java.awt.geom.Line2D
 import java.awt.geom.Point2D
+import java.awt.geom.Rectangle2D
 import javax.swing.AbstractAction
 import javax.swing.JComponent
 import javax.swing.JPanel
@@ -45,6 +46,7 @@ class KaartPaneel(private val app: Hoofdvenster) : JPanel() {
         }
     var plaatsType = NodeType.ROUTE
     var autoVerbinden = true
+    var toonAutomatischeGangen = false
     private var sleepNode: ENode? = null
     private var zoom = 1.0
     private var ox = 20.0
@@ -75,13 +77,7 @@ class KaartPaneel(private val app: Hoofdvenster) : JPanel() {
             }
             override fun mouseExited(e: MouseEvent) { muis = null; app.toonPositie(null); repaint() }
             override fun mouseWheelMoved(e: MouseWheelEvent) {
-                val f = 1.15.pow(-e.preciseWheelRotation)
-                val nieuw = (zoom * f).coerceIn(0.03, 40.0)
-                val echt = nieuw / zoom
-                ox = e.x - (e.x - ox) * echt
-                oy = e.y - (e.y - oy) * echt
-                zoom = nieuw
-                repaint()
+                zoomNaar(e.x.toDouble(), e.y.toDouble(), 1.15.pow(-e.preciseWheelRotation))
             }
         }
         addMouseListener(muisLuisteraar)
@@ -114,6 +110,25 @@ class KaartPaneel(private val app: Hoofdvenster) : JPanel() {
         zoom = min((width - 40.0) / pl.breedte, (height - 40.0) / pl.hoogte).coerceIn(0.03, 40.0)
         ox = (width - pl.breedte * zoom) / 2
         oy = (height - pl.hoogte * zoom) / 2
+        repaint()
+    }
+
+    fun verplaatsKaart(dx: Int, dy: Int) {
+        ox += dx * (width * 0.2).coerceAtLeast(50.0)
+        oy += dy * (height * 0.2).coerceAtLeast(50.0)
+        repaint()
+    }
+
+    fun zoomMet(factor: Double) {
+        zoomNaar(width / 2.0, height / 2.0, factor)
+    }
+
+    private fun zoomNaar(x: Double, y: Double, factor: Double) {
+        val nieuw = (zoom * factor).coerceIn(0.03, 40.0)
+        val echt = nieuw / zoom
+        ox = x - (x - ox) * echt
+        oy = y - (y - oy) * echt
+        zoom = nieuw
         repaint()
     }
 
@@ -203,10 +218,12 @@ class KaartPaneel(private val app: Hoofdvenster) : JPanel() {
         val tekstGrootte = 11 / zoom
         val m = muis
         tekenAchtergrond(g, pl)
-        tekenVerbindingen(g, project, pl, Color(50, 50, 60, 200), 2 / zoom)
+        tekenVerbindingen(g, project, pl, Color(50, 50, 60, 200), 2 / zoom, toonAutomatischeGangen)
         tekenRoute(g, project, app.route, pl, r)
 
+        val labelVakken = mutableListOf<Rectangle2D.Double>()
         for (n in project.nodesOp(pl)) {
+            if (n.automatisch && !toonAutomatischeGangen) continue
             tekenNode(g, n, r)
             if (project.gaatNaarAnderPlan(n)) {
                 g.color = Color(30, 30, 30)
@@ -214,12 +231,22 @@ class KaartPaneel(private val app: Hoofdvenster) : JPanel() {
                     floatArrayOf((3 / zoom).toFloat(), (2 / zoom).toFloat()), 0f)
                 g.draw(Ellipse2D.Double(n.x - r * 1.7, n.y - r * 1.7, r * 3.4, r * 3.4))
             }
-            val naam = n.naam
-            // Bij veel nodes op één kaart (bv. een volledige verdieping met 100+ lokalen) overlappen
-            // de namen elkaar volledig als je uitzoomt om alles te zien. Pas tonen vanaf een bepaald
-            // zoomniveau houdt het overzicht leesbaar; inzoomen op een deel van de kaart toont de namen.
-            if (!naam.isNullOrBlank() && (zoom >= LABEL_ZOOM_DREMPEL || app.geselecteerd === n))
-                Tekenaar.label(g, naam, n.x + r * 1.6, n.y - r * 1.2, tekstGrootte)
+            val naam = when {
+                !n.alias.isNullOrBlank() && !n.naam.isNullOrBlank() -> "${n.alias} · ${n.naam}"
+                !n.alias.isNullOrBlank() -> n.alias
+                else -> n.naam
+            }
+            if (!naam.isNullOrBlank() && (zoom >= LABEL_ZOOM_DREMPEL || app.geselecteerd === n)) {
+                val labelX = n.x + r * 1.6
+                val labelY = n.y - r * 1.2
+                g.font = Font(Font.SANS_SERIF, Font.PLAIN, 12).deriveFont(tekstGrootte.toFloat())
+                val fm = g.fontMetrics
+                val vak = Rectangle2D.Double(labelX - 2, labelY - fm.ascent, fm.stringWidth(naam) + 4.0, fm.height.toDouble())
+                if (app.geselecteerd === n || labelVakken.none { it.intersects(vak) }) {
+                    Tekenaar.label(g, naam, labelX, labelY, tekstGrootte)
+                    labelVakken += vak
+                }
+            }
         }
 
         app.geselecteerd?.takeIf { project.opPlan(it, pl) }?.let { s ->

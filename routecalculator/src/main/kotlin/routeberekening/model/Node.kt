@@ -11,8 +11,9 @@ data class Node(
     val y: Double,
     val toegang: Set<Profiel> = Profiel.ALLE,
     val naam: String? = null,
-    val gesloten: Boolean = false
+    val gesloten: Boolean = false,
+    val alias: String? = null
 ) {
     val sleutel: String get() = "$gebouw/$id"
-    val weergavenaam: String get() = naam ?: sleutel
+    val weergavenaam: String get() = alias ?: naam ?: sleutel
 }

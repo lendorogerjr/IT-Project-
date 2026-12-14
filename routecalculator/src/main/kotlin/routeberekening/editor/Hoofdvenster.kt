@@ -70,6 +70,7 @@ class Hoofdvenster : JFrame() {
     private val tabs = JTabbedPane()
     private val modusKnoppen = LinkedHashMap<Modus, JToggleButton>()
     private val typeKeuze = JComboBox(NodeType.values())
+    private val toonGangennet = JCheckBox("Toon gangennet")
 
     init {
         defaultCloseOperation = DO_NOTHING_ON_CLOSE
@@ -161,6 +162,7 @@ class Hoofdvenster : JFrame() {
                 wijzig()
                 melding("$n verbinding(en) tussen verdiepingen toegevoegd.")
             })
+            add(item("Herbouw: detecteer deuren en ingangen automatisch") { herbouwGangen() })
             add(item("Profielen…") { profielen() })
             addSeparator()
             add(item("Controleer netwerk", KeyEvent.VK_K) { controleer() })
@@ -196,8 +198,25 @@ class Hoofdvenster : JFrame() {
         auto.toolTipText = "Een nieuwe node wordt verbonden met de geselecteerde node, zo teken je een gang in één keer"
         auto.addActionListener { kaart.autoVerbinden = auto.isSelected }
         balk.add(auto)
+        toonGangennet.toolTipText = "Toon of verberg de automatisch herkende gangpunten en verbindingen"
+        toonGangennet.addActionListener {
+            kaart.toonAutomatischeGangen = toonGangennet.isSelected
+            kaart.repaint()
+        }
+        balk.add(toonGangennet)
         balk.addSeparator()
-        balk.add(JButton("Passend").apply { addActionListener { kaart.passend() } })
+        fun navigatieKnop(tekst: String, uitleg: String, klik: () -> Unit) =
+            JButton(tekst).apply { toolTipText = uitleg; addActionListener { klik() } }
+        balk.add(navigatieKnop("←", "Kaart naar links schuiven") { kaart.verplaatsKaart(-1, 0) })
+        balk.add(navigatieKnop("↑", "Kaart omhoog schuiven") { kaart.verplaatsKaart(0, -1) })
+        balk.add(navigatieKnop("↓", "Kaart omlaag schuiven") { kaart.verplaatsKaart(0, 1) })
+        balk.add(navigatieKnop("→", "Kaart naar rechts schuiven") { kaart.verplaatsKaart(1, 0) })
+        balk.add(navigatieKnop("−", "Uitzoomen") { kaart.zoomMet(1.0 / 1.2) })
+        balk.add(navigatieKnop("+", "Inzoomen") { kaart.zoomMet(1.2) })
+        balk.add(JButton("Passend").apply {
+            toolTipText = "Toon het volledige plan"
+            addActionListener { kaart.passend() }
+        })
         balk.add(JButton("Controleer").apply { addActionListener { controleer() } })
         return balk
     }
@@ -211,7 +230,7 @@ class Hoofdvenster : JFrame() {
     fun toonHulp() {
         status.text = when {
             huidigPlan == null -> "Voeg eerst een plan toe (Kaart > Plan toevoegen) of open het voorbeeld (Bestand > Voorbeeld openen)."
-            kaart.modus == Modus.SELECTEREN -> "Klik een node om hem te selecteren, sleep om te verplaatsen. Rechts slepen = schuiven, scrollwiel = zoomen, Delete = verwijderen."
+            kaart.modus == Modus.SELECTEREN -> "Klik een node om hem te selecteren, sleep om te verplaatsen. Pijltjes schuiven de kaart, +/- zoomen, Passend toont het hele plan."
             kaart.modus == Modus.PLAATSEN -> "Klik om een ${Tekenaar.typeNaam(kaart.plaatsType).lowercase()} te plaatsen. Lijnt uit op de geselecteerde node, Shift = rechte hoek. Klik een bestaande node om van daar verder te tekenen."
             kaart.modus == Modus.VERBINDEN && verbindVan == null -> "Klik de eerste node. Twee verbonden nodes aanklikken wist de verbinding."
             kaart.modus == Modus.VERBINDEN -> "Klik de tweede node. Je mag eerst een ander plan kiezen (trap, lift of ander gebouw). Esc = annuleren."
@@ -226,6 +245,9 @@ class Hoofdvenster : JFrame() {
 
     private fun laad(p: Project) {
         project = p
+        val toonAutomatischeGangen = p.nodes.any { it.automatisch }
+        toonGangennet.isSelected = toonAutomatischeGangen
+        kaart.toonAutomatischeGangen = toonAutomatischeGangen
         geselecteerd = null
         verbindVan = null
         route = emptyList()
@@ -234,6 +256,7 @@ class Hoofdvenster : JFrame() {
         huidigPlan = null
         planModel.elements().toList().firstOrNull()?.let { planLijst.setSelectedValue(it, true) }
         huidigPlan = planLijst.selectedValue
+        nodePaneel.vernieuwLijst()
         nodePaneel.toon(null)
         routePaneel.vernieuw()
         titel()
@@ -376,14 +399,7 @@ class Hoofdvenster : JFrame() {
         if (!magVerdergaan()) return
         val kiezer = jsonKiezer()
         if (kiezer.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return
-        try {
-            val (p, waarschuwingen) = Project.open(kiezer.selectedFile)
-            laatsteMap = kiezer.selectedFile.parentFile
-            laad(p)
-            if (waarschuwingen.isNotEmpty()) JOptionPane.showMessageDialog(this, waarschuwingen.joinToString("\n"), "Let op", JOptionPane.WARNING_MESSAGE)
-        } catch (e: Exception) {
-            JOptionPane.showMessageDialog(this, "Kan de kaart niet openen: ${e.message}", "Fout", JOptionPane.ERROR_MESSAGE)
-        }
+        openKaart(kiezer.selectedFile)
     }
 
     /** Opent een kaartbestand (ook gebruikt na het importeren van een PDF). */
@@ -392,10 +408,28 @@ class Hoofdvenster : JFrame() {
         laatsteMap = f.parentFile
         laad(p)
         if (waarschuwingen.isNotEmpty()) JOptionPane.showMessageDialog(this, waarschuwingen.joinToString("\n"), "Let op", JOptionPane.WARNING_MESSAGE)
+        vraagHerbouwAlsAllesLos()
         true
     } catch (e: Exception) {
         JOptionPane.showMessageDialog(this, "Kan de kaart niet openen: ${e.message}", "Fout", JOptionPane.ERROR_MESSAGE)
         false
+    }
+
+    private fun vraagHerbouwAlsAllesLos() {
+        val eindpunten = project.nodes.filter { it.type == NodeType.EINDPUNT }
+        if (eindpunten.isEmpty() || project.plannen.none { it.afbeelding?.isFile == true }) return
+        val verbonden = project.verbindingen.flatMap { listOf(it.van, it.naar) }.toSet()
+        if (eindpunten.any { it.sleutel in verbonden }) return
+        val antwoord = JOptionPane.showConfirmDialog(
+            this,
+            "Deze kaart heeft 0 van de ${eindpunten.size} lokalen met een verbinding. " +
+                "Wil je deuren, ingangen en gangen automatisch opnieuw afleiden uit de plan-afbeeldingen? " +
+                "Het huidige kaartbestand blijft behouden.",
+            "Geen verbonden lokalen",
+            JOptionPane.YES_NO_OPTION,
+            JOptionPane.WARNING_MESSAGE
+        )
+        if (antwoord == JOptionPane.YES_OPTION) herbouwGangen()
     }
 
     private fun opslaan(vraagNaam: Boolean): Boolean {
@@ -418,6 +452,36 @@ class Hoofdvenster : JFrame() {
         }
     }
 
+    private fun herbouwGangen() {
+        if ((project.bestand == null || project.gewijzigd) && !opslaan(false)) return
+        val bestand = project.bestand ?: return
+        wachtend(this, "Gangennet herbouwen…", {
+            Python.voerUit("importeer_pdf.py", "herbouw", bestand.absolutePath)
+        }) { resultaat ->
+            if (!resultaat.ok) {
+                JOptionPane.showMessageDialog(this, resultaat.fout, "Gangennet herbouwen", JOptionPane.ERROR_MESSAGE)
+                return@wachtend
+            }
+            val gegevens = resultaat.json as? Map<*, *>
+            val herbouwdeKaart = (gegevens?.get("kaart") as? String)?.let(::File)
+            if (herbouwdeKaart == null) {
+                JOptionPane.showMessageDialog(this, "Het herbouwscript gaf geen kaartbestand terug.", "Gangennet herbouwen", JOptionPane.ERROR_MESSAGE)
+                return@wachtend
+            }
+            if (!openKaart(herbouwdeKaart)) return@wachtend
+            val meldingen = (gegevens["meldingen"] as? List<*>)?.joinToString("\n") { "• $it" }.orEmpty()
+            val deuren = gegevens["verbondenDeuren"]?.toString() ?: "0"
+            val ingangen = gegevens["verbondenIngangen"]?.toString() ?: "0"
+            val samenvatting = "Gangennet herbouwd. $deuren DEUR-node(s) en $ingangen INGANG-node(s) zijn automatisch geplaatst.\n\n${herbouwdeKaart.path}"
+            JOptionPane.showMessageDialog(
+                this,
+                if (meldingen.isBlank()) samenvatting else "$samenvatting\n\n$meldingen",
+                "Gangennet herbouwen",
+                if (meldingen.isBlank()) JOptionPane.INFORMATION_MESSAGE else JOptionPane.WARNING_MESSAGE
+            )
+        }
+    }
+
     private fun magVerdergaan(): Boolean {
         if (!project.gewijzigd) return true
         return when (JOptionPane.showConfirmDialog(this, "De kaart is gewijzigd. Eerst opslaan?", "Niet opgeslagen", JOptionPane.YES_NO_CANCEL_OPTION)) {
@@ -431,6 +495,10 @@ class Hoofdvenster : JFrame() {
 
     fun selecteer(n: ENode?) {
         geselecteerd = n
+        if (n?.automatisch == true && !toonGangennet.isSelected) {
+            toonGangennet.isSelected = true
+            kaart.toonAutomatischeGangen = true
+        }
         nodePaneel.toon(n)
         kaart.repaint()
     }
@@ -456,6 +524,7 @@ class Hoofdvenster : JFrame() {
         if (type == NodeType.TRAP) toegang.remove("rolstoel")
         val n = ENode(project.nieuweId(plan.gebouw, plan.verdieping, type), plan.gebouw, type, plan.verdieping, p.x, p.y, naam, toegang)
         project.nodes += n
+        nodePaneel.vernieuwLijst()
         val vorige = geselecteerd
         if (kaart.autoVerbinden && vorige != null && project.opPlan(vorige, plan)) project.verbindingen += EVerbinding(vorige.sleutel, n.sleutel)
         val extra = if (type == NodeType.TRAP || type == NodeType.LIFT) project.verbindTrappenEnLiften() else 0
@@ -496,6 +565,7 @@ class Hoofdvenster : JFrame() {
     fun verwijderGeselecteerd() {
         val n = geselecteerd ?: return
         project.verwijder(n)
+        nodePaneel.vernieuwLijst()
         if (verbindVan === n) verbindVan = null
         selecteer(null)
         wijzig()
@@ -522,13 +592,15 @@ class Hoofdvenster : JFrame() {
     // ---------- route (op basis van de calculator) ----------
 
     /** Bouwt het netwerk uit de kaart, laat de calculator rekenen en toont de route op de kaart. */
-    fun berekenRoute(start: ENode, doel: ENode, profiel: String): String {
+    fun berekenRoute(starts: Set<ENode>, doelen: Set<ENode>, profiel: String): String {
         val netwerk = try {
             project.naarCampus().netwerk()
         } catch (e: IllegalArgumentException) {
             return "De kaart heeft een fout: ${e.message}\n\nGebruik Kaart > Controleer netwerk."
         }
-        val r = Routezoeker(netwerk).zoek(start.sleutel, doel.sleutel, Profiel(profiel))
+        val r = Routezoeker(netwerk).zoekNaarEenVan(
+            starts.map { it.sleutel }.toSet(), doelen.map { it.sleutel }.toSet(), Profiel(profiel)
+        )
         if (r == null) {
             route = emptyList()
             laatsteRoute = null
@@ -539,7 +611,7 @@ class Hoofdvenster : JFrame() {
         route = r.nodes.map { project.node(it.sleutel)!! }
         laatsteRoute = r
         laatsteProfiel = profiel
-        project.planVan(start)?.let { if (it !== huidigPlan) planLijst.setSelectedValue(it, true) }
+        project.planVan(route.first())?.let { if (it !== huidigPlan) planLijst.setSelectedValue(it, true) }
         planLijst.repaint()
         kaart.repaint()
         return routeTekst(project, r, profiel)

@@ -30,7 +30,8 @@ fun Project.naarCampus(): Campus {
                 id = n.id, gebouw = g, type = n.type, verdieping = n.verdieping,
                 x = n.x * mpp, y = n.y * mpp,
                 toegang = n.toegang.map { Profiel(it) }.toSet(),
-                naam = n.naam?.takeIf { it.isNotBlank() }, gesloten = n.gesloten
+                naam = n.naam?.takeIf { it.isNotBlank() }, gesloten = n.gesloten,
+                alias = n.alias?.takeIf { it.isNotBlank() }
             )
         }
         val binnen = verbindingen

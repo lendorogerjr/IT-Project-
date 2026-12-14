@@ -28,11 +28,3 @@ Getest op het echte voorbeeldplan (`labels_van()` rechtstreeks aangeroepen op pa
 Enkel gewijzigd, geen nieuwe bestanden:
 - `tools/importeer_pdf.py` — gestapelde woord/cijfer-koppeling toegevoegd.
 - `README.md` — stap 12 toegevoegd aan de tabel en uitleg.
-
-## Testen
-
-```bash
-bash run.sh test
-```
-
-31/31 tests slagen — deze stap wijzigt enkel de PDF-import, geen rekenlogica.
