@@ -139,6 +139,8 @@ class Graaf(
             val gHuidig = g[huidig] ?: Float.POSITIVE_INFINITY
             for (buur in buren[huidig].orEmpty()) {
                 val k = knopen[buur.id] ?: continue
+                // Gesloten = voor niemand, ook zonder gebruiker.
+                if (k.gesloten) continue
                 if (geenTrap && k.soort == KnoopSoort.trap) continue
                 if (geenLift && k.soort == KnoopSoort.lift) continue
                 if (gebruiker != null && !k.mag(gebruiker)) continue

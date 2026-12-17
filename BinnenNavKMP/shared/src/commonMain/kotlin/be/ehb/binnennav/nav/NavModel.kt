@@ -10,33 +10,6 @@ import be.ehb.binnennav.model.Gebruiker
 import be.ehb.binnennav.model.RouteOverzicht
 import be.ehb.binnennav.model.Vec2
 
-/** De schermen van de app, in de volgorde van het ontwerp. */
-sealed interface Scherm {
-    data object Taal : Scherm
-    data object Scannen : Scherm
-    /** "Sta je hier?" Zonder AR is [meting] null. */
-    data class Bevestigen(val knoop: Knoop, val meting: StartpuntMeting?) : Scherm
-    data object Bestemming : Scherm
-    data class Overzicht(val doel: Knoop, val overzicht: RouteOverzicht?, val zonderTrappen: Boolean) : Scherm
-    data object Navigeren : Scherm
-    /** Trap of lift nemen naar een andere verdieping, daar opnieuw scannen. */
-    data class VerdiepingWissel(val via: Knoop, val naarVerdieping: Int) : Scherm
-    data class Aangekomen(val doel: Knoop) : Scherm
-}
-
-/** Naar waar je moet draaien als de route buiten beeld ligt. */
-enum class Draai { geen, links, rechts, om }
-
-/** Wat de QR-zoeker op dit moment ziet (voor de tekst op het scanscherm). */
-sealed interface ScanStatus {
-    data object Zoeken : ScanStatus
-    data class Gevonden(val naam: String, val aantal: Int, val nodig: Int) : ScanStatus
-    data class TeVer(val naam: String) : ScanStatus
-    /** De code ligt plat: hij moet rechtop aan de muur naast de deur hangen. */
-    data class Plat(val naam: String) : ScanStatus
-    data class Onbekend(val code: String) : ScanStatus
-}
-
 /**
  * Hart van de app: de toestand van alle schermen + de koppeling met AR.
  * Geen platformcode hier, zodat Android en iPhone zich precies hetzelfde gedragen.
@@ -44,9 +17,12 @@ sealed interface ScanStatus {
 class NavModel(
     val graaf: Graaf,
     private val ar: ArBediening?,
-    private val lees: (String) -> String? = { null },
-    private val bewaar: (String, String) -> Unit = { _, _ -> },
+    lees: (String) -> String? = { null },
+    bewaar: (String, String) -> Unit = { _, _ -> },
 ) : ArLuisteraar {
+    /** Wat op het toestel bewaard blijft (profiel, recente bestemmingen, QR-correcties). */
+    private val voorkeuren = Voorkeuren(graaf, lees, bewaar)
+
     private var _scherm: Scherm by mutableStateOf(Scherm.Scannen)
     var scherm: Scherm
         get() = _scherm
@@ -105,21 +81,46 @@ class NavModel(
     /** Route buiten beeld: draai links, rechts of om (enkel met AR). */
     var draai: Draai by mutableStateOf(Draai.geen)
         private set
-    /** Na [HERIJK_NA] m zonder QR-code verschuiven de pijlen merkbaar: vraag om een QR-code bij een deur te scannen. */
+    /** De plaats is onzeker geworden (lang geen QR-code, na een trap): vraag om een QR-code bij een deur te scannen. */
     var herijkAdvies: Boolean by mutableStateOf(false)
+        private set
+    /** Hoe zeker we zijn van je plaats (indicator op het navigatiescherm). */
+    var betrouwbaarheid: Betrouwbaarheid by mutableStateOf(Betrouwbaarheid.goed)
+        private set
+    /** De gebruiker tikte op "Herkalibreren": we wachten op een QR-code of deurbordje (en vertrouwen dat volledig). */
+    var herkalibreren: Boolean by mutableStateOf(false)
+        private set
+    /** Net op een nieuwe verdieping aangekomen zonder scan: vraag uitdrukkelijk om de QR-code aan de eerste deur. */
+    var naTrap: Boolean by mutableStateOf(false)
+        private set
+    /** Telt elke herijking onderweg (QR, deurbordje, beeld), zodat de interface even "bijgesteld" kan tonen. */
+    var bijgesteld: Int by mutableStateOf(0)
+        private set
+    var laatsteAnker: AnkerSoort? by mutableStateOf(null)
+        private set
+    /**
+     * Geschatte fout op je plaats in meter: klein na een QR-code, groeit met elke gelopen meter (AR-drift),
+     * kleiner na een bijsturing door de gang of de muren.
+     */
+    var onzekerheid: Float = ONZEKER_QR
         private set
     /** Gelopen meters langs het stuk route van deze verdieping (hele halve meters), voor de grijze lijn op de kaart. */
     var afgelegd: Float by mutableStateOf(0f)
         private set
-    /** Meters gestapt sinds de laatste QR-code. */
-    private var sindsQr = 0f
+    /** Drift per gelopen meter: met LiDAR/dieptesensor ongeveer de helft. */
+    private val driftPerMeter: Float get() = if (ar?.heeftDiepte() == true) DRIFT_DIEPTE else DRIFT
+    /** Gelopen meters, om hetzelfde deurbordje niet elke halve seconde opnieuw te gebruiken. */
+    private var gelopenTotaal = 0f
+    private var laatsteBord: Pair<String, Float>? = null
+    /** Start gekozen uit de lijst (geen QR-code): de plaats is maar ongeveer gekend. */
+    private var handmatigeStart = false
     private var vorigeCamera: Punt3? = null
 
     /**
      * Correctie per QR-code in kwarten (0–3 × 90°), als de muurrichting in het plan niet klopt met de werkelijkheid.
      * Gekozen op het bevestigscherm en bewaard op het toestel, zodat je ze maar één keer moet instellen.
      */
-    private fun correctie(id: String): Int = lees(CORRECTIE_SLEUTEL + id)?.toIntOrNull() ?: 0
+    private fun correctie(id: String): Int = voorkeuren.correctie(id)
 
     /** Kwartdraai van het startpunt op het bevestigscherm (voor de tekst "gedraaid"). */
     var startCorrectie: Int by mutableStateOf(0)
@@ -129,7 +130,7 @@ class NavModel(
     fun draaiStart() {
         val b = scherm as? Scherm.Bevestigen ?: return
         val nieuw = (correctie(b.knoop.id) + 1) % 4
-        bewaar(CORRECTIE_SLEUTEL + b.knoop.id, nieuw.toString())
+        voorkeuren.zetCorrectie(b.knoop.id, nieuw)
         startCorrectie = nieuw
         voorbeeld = b.meting?.let { m -> gecorrigeerd(b.knoop).takeIf { it.qrNormaal != null }?.let { PlanUitlijning(it, m, vloerVoor(m)) } }
     }
@@ -154,21 +155,10 @@ class NavModel(
     val heeftAr: Boolean get() = ar != null && !arMislukt
 
     /** Laatst gekozen bestemmingen (nieuwste eerst), bewaard op het toestel. */
-    var recent: List<Knoop> by mutableStateOf(
-        lees(RECENT_SLEUTEL).orEmpty().split(',').mapNotNull { graaf.knopen[it] }.take(MAX_RECENT)
-    )
-        private set
-
-    private fun onthoud(doel: Knoop) {
-        recent = (listOf(doel) + recent.filter { it.id != doel.id }).take(MAX_RECENT)
-        bewaar(RECENT_SLEUTEL, recent.joinToString(",") { it.id })
-    }
+    val recent: List<Knoop> get() = voorkeuren.recent
 
     /** Recente bestemmingen vergeten (via Instellingen). */
-    fun wisRecent() {
-        recent = emptyList()
-        bewaar(RECENT_SLEUTEL, "")
-    }
+    fun wisRecent() = voorkeuren.wisRecent()
 
     /** Voortgang van 0 (vertrek) tot 1 (aangekomen). */
     val voortgang: Float
@@ -180,15 +170,14 @@ class NavModel(
     private var anker: Pair<Knoop, StartpuntMeting>? = null
     private var volger: RouteVolger? = null
     private var zichtbaar = BooleanArray(0)
+    private var bordAan = BooleanArray(0)
+    private var doelAan = true
     /** Wie de route volgt (docent? rolstoel?), gekozen bij de eerste start en bewaard op het toestel. */
-    var gebruiker: Gebruiker by mutableStateOf(
-        Gebruiker(docent = lees(DOCENT_SLEUTEL) == "1", rolstoel = lees(ROLSTOEL_SLEUTEL) == "1")
-    )
-        private set
+    val gebruiker: Gebruiker get() = voorkeuren.gebruiker
     private val zonderTrappen: Boolean get() = gebruiker.rolstoel
 
     /** Is de app al eens ingesteld? Zo niet, dan eerst het welkomscherm. */
-    val eersteStart: Boolean get() = lees(INGESTELD_SLEUTEL) == null
+    val eersteStart: Boolean get() = voorkeuren.eersteStart
     private var restNaTussenDoel = 0f
     /** Eerste punt op de verdieping waar de route na de trap/lift verdergaat. */
     private var landing: Knoop? = null
@@ -203,9 +192,32 @@ class NavModel(
     /** Scherm van vóór de taalkeuze: na het kiezen ga je daar verder (je route blijft bewaard). */
     private var voorTaal: Scherm? = null
 
+    private val opVoorkeur: Boolean
+        get() = scherm == Scherm.Taal || scherm == Scherm.TaalKiezen || scherm == Scherm.Profiel
+
+    /** Instellingen openen (tandwiel). */
     fun toonTaalKeuze() {
-        if (scherm != Scherm.Taal) voorTaal = scherm
+        if (!opVoorkeur) voorTaal = scherm
         scherm = Scherm.Taal
+    }
+
+    /** Enkel de taal kiezen (knop NL · FR · EN, en eerste scherm bij de eerste start). */
+    fun toonTaalKiezen() {
+        if (!opVoorkeur) voorTaal = scherm
+        scherm = Scherm.TaalKiezen
+    }
+
+    /** Na de taal bij de eerste start: profiel kiezen. */
+    fun toonProfiel() {
+        if (!opVoorkeur) voorTaal = scherm
+        scherm = Scherm.Profiel
+    }
+
+    /** Profiel gekozen bij de eerste start: bewaren en naar het scanscherm. */
+    fun profielGekozen(g: Gebruiker) {
+        zetGebruiker(g)
+        ingesteld()
+        taalGekozen()
     }
 
     // MARK: acties vanuit de interface
@@ -228,7 +240,8 @@ class NavModel(
     /** "Ja, ik sta hier". */
     fun bevestig() {
         val b = scherm as? Scherm.Bevestigen ?: return
-        if (b.meting != null) lijnUit(b.knoop, b.meting)
+        if (b.meting != null) lijnUit(b.knoop, b.meting, if (handmatigeStart) ONZEKER_HANDMATIG else ONZEKER_QR)
+        handmatigeStart = false
         startKnoop = b.knoop
         doel = null
         val bewaard = bewaardDoel
@@ -249,6 +262,9 @@ class NavModel(
         hulpOpen = false
         vanRoute = false
         stabilisator.wis()
+        bordStabilisator.wis()
+        herkalibreren = false
+        naTrap = false
         scanStatus = ScanStatus.Zoeken
         scherm = Scherm.Scannen
     }
@@ -269,6 +285,8 @@ class NavModel(
         } else null
         bewaardDoel = doel
         hulpOpen = false
+        herkalibreren = false
+        handmatigeStart = true
         toonBevestigen(knoop, meting)
     }
 
@@ -282,9 +300,7 @@ class NavModel(
 
     /** Docent/student en rolstoel wijzigen; een open route-overzicht wordt meteen herberekend. */
     fun zetGebruiker(g: Gebruiker) {
-        gebruiker = g
-        bewaar(DOCENT_SLEUTEL, if (g.docent) "1" else "0")
-        bewaar(ROLSTOEL_SLEUTEL, if (g.rolstoel) "1" else "0")
+        voorkeuren.zetGebruiker(g)
         val d = doel
         if (d != null && scherm is Scherm.Overzicht) kiesBestemming(d)
         // Achter het voorkeurenscherm: het overzicht waar je naar terugkeert, ook herberekenen.
@@ -295,7 +311,7 @@ class NavModel(
     }
 
     /** Welkomscherm afgerond: niet meer tonen bij de volgende start. */
-    fun ingesteld() = bewaar(INGESTELD_SLEUTEL, "1")
+    fun ingesteld() = voorkeuren.ingesteld()
 
     fun terugNaarBestemming() {
         ar?.wis()
@@ -313,11 +329,26 @@ class NavModel(
         val delen = overzicht?.delen?.count { it.knopen.size > 1 || it === overzicht.delen.first() || it === overzicht.delen.last() } ?: 1
         stappen = (2 * delen - 1).coerceAtLeast(1)
         stap = 1
-        onthoud(d)
+        voorkeuren.onthoud(d)
         if (tekenRoute(d)) {
             routeTotaal = resterend
             scherm = Scherm.Navigeren
         }
+    }
+
+    /**
+     * "Herkalibreren": de gebruiker vertrouwt de pijlen niet meer. Vanaf nu telt de eerstvolgende QR-code of
+     * het eerstvolgende deurbordje volledig, ook als het ver van de huidige schatting ligt.
+     */
+    fun herkalibreer() {
+        hulpOpen = false
+        herkalibreren = true
+        stabilisator.wis()
+        bordStabilisator.wis()
+    }
+
+    fun stopHerkalibreren() {
+        herkalibreren = false
     }
 
     /** Zonder AR (simulator): handmatig verder naar de volgende verdieping. */
@@ -352,7 +383,7 @@ class NavModel(
             is Scherm.Bevestigen, Scherm.Bestemming -> opnieuwScannen()
             is Scherm.Overzicht, Scherm.Navigeren, is Scherm.VerdiepingWissel -> terugNaarBestemming()
             is Scherm.Aangekomen -> nieuweBestemming()
-            Scherm.Taal, Scherm.Scannen -> return false
+            Scherm.Taal, Scherm.TaalKiezen, Scherm.Profiel, Scherm.Scannen -> return false
         }
         return true
     }
@@ -378,17 +409,25 @@ class NavModel(
             this.vloerY = vloerY
             corrigeerVloer(vloerY)
         }
-        if (this.trackingGoed != trackingGoed) this.trackingGoed = trackingGoed
+        if (this.trackingGoed != trackingGoed) {
+            // Tracking even kwijt (te snel, witte muur, donker): daarna is de plaats wat minder zeker.
+            if (!trackingGoed && uitlijning != null) onzekerheid += ONZEKER_TRACKING
+            this.trackingGoed = trackingGoed
+        }
         // Horizontale lengte van de kijkrichting = cos(kanteling). Met speling, zodat het niet heen en weer springt.
         val horizontaal = kotlin.math.hypot(vooruitX, vooruitZ)
         val plat = if (toestelPlat) horizontaal < PLAT_UIT else horizontaal < PLAT_AAN
         if (plat != toestelPlat) toestelPlat = plat
 
-        // Afstand sinds de laatste QR-code: kleine stapjes optellen, sprongen (herijking, tracking) niet.
-        vorigeCamera?.let { v -> camera.vlakAfstand(v).takeIf { it < 1f }?.let { sindsQr += it } }
+        // Gelopen afstand: kleine stapjes optellen, sprongen (herijking, tracking) niet. Elke meter groeit de drift.
+        vorigeCamera?.let { v ->
+            camera.vlakAfstand(v).takeIf { it < 1f }?.let {
+                gelopenTotaal += it
+                if (uitlijning != null) onzekerheid += it * driftPerMeter
+            }
+        }
         vorigeCamera = camera
-        val advies = sindsQr > HERIJK_NA
-        if (advies != herijkAdvies) herijkAdvies = advies
+        werkBetrouwbaarheidBij()
 
         if (scherm is Scherm.Bevestigen) {
             voorbeeld?.let { werkKaartBij(it, camera, vooruitX, vooruitZ) }
@@ -405,11 +444,32 @@ class NavModel(
         }
         val v = volger ?: return
         val stand = v.werkBij(camera)
+        // Hoe onzekerder, hoe korter de pijlen reiken: liever weinig juiste pijlen dan veel verschoven.
+        val bereik = when (betrouwbaarheid) {
+            Betrouwbaarheid.goed -> RouteVolger.ZICHTBARE_AFSTAND
+            Betrouwbaarheid.matig -> BEREIK_MATIG
+            Betrouwbaarheid.laag -> BEREIK_LAAG
+        }
         for (i in zichtbaar.indices) {
-            val z = v.zichtbaar(i, camera)
+            val z = v.zichtbaar(i, camera, bereik)
             if (z != zichtbaar[i]) {
                 zichtbaar[i] = z
                 ar?.zetZichtbaar(i, z)
+            }
+        }
+        // Bordjes en doel enkel als ze niet achter een muur (om een verdere bocht) liggen.
+        for (j in bordAan.indices) {
+            val z = v.bordZichtbaar(j, camera)
+            if (z != bordAan[j]) {
+                bordAan[j] = z
+                ar?.zetBordZichtbaar(j, z)
+            }
+        }
+        if (ar != null && uitlijning != null) {
+            val z = v.doelZichtbaar(camera)
+            if (z != doelAan) {
+                doelAan = z
+                ar.zetDoelZichtbaar(z)
             }
         }
         val gelopen = kotlin.math.floor(v.afgelegd * 2f) / 2f
@@ -452,7 +512,7 @@ class NavModel(
                 toonBevestigen(knoop, meting)
             }
             // Onderweg of na een trap: een QR-code herijkt meteen, zonder vraag.
-            Scherm.Navigeren, is Scherm.VerdiepingWissel -> herijk(knoop, meting)
+            Scherm.Navigeren, is Scherm.VerdiepingWissel -> herijk(knoop, meting, AnkerSoort.qr)
             else -> Unit
         }
     }
@@ -463,6 +523,98 @@ class NavModel(
 
     override fun opArNietBeschikbaar() {
         arMislukt = true
+    }
+
+    /** Deurbordjes lezen: enkel onderweg (of na een trap), met AR. */
+    override fun wilTekst(): Boolean =
+        heeftAr && uitlijning != null && (scherm == Scherm.Navigeren || scherm is Scherm.VerdiepingWissel)
+
+    private val deurborden = DeurbordHerkenner(graaf)
+
+    override fun deurbordId(tekst: String): String? =
+        startKnoop?.verdieping?.let { deurborden.knoopId(tekst, it) }
+
+    private val bordStabilisator = QrStabilisator(nodig = 3)
+
+    /**
+     * Deurbordje onderweg: minder zeker dan een QR-code (tekstherkenning kan zich vergissen, het bordje hangt
+     * niet exact waar de deur op het plan staat). Daarom: enkel als het past bij waar we denken dat je bent,
+     * en dan maar voor een deel bijsturen. Na "Herkalibreren" telt het wel volledig.
+     */
+    override fun opDeurbord(knoopId: String, positie: Punt3, normaal: Punt3) {
+        if (!wilTekst()) return
+        val knoop = graaf.knopen[knoopId] ?: return
+        val u = uitlijning ?: return
+        val cam = camera ?: return
+        val laatste = laatsteBord
+        if (!herkalibreren && laatste != null && laatste.first == knoopId && gelopenTotaal - laatste.second < BORD_HERHAAL) return
+        val meting = bordStabilisator.voegToe(StartpuntMeting(knoopId, positie, normaal)) ?: return
+        val geschat = u.planPunt(meting.positie)
+        val sprong = geschat.afstand(knoop.positie)
+        if (sprong > if (herkalibreren) BORD_SPRONG_HERKALIBREREN else BORD_SPRONG) return
+        val k = gecorrigeerd(knoop)
+        val nieuw = if (k.qrNormaal != null) {
+            val doel = PlanUitlijning(k, meting, u.vloerHoogte)
+            val hoekFout = kotlin.math.abs(PlanUitlijning.hoekVerschil(doel.hoek, u.hoek))
+            val hoekDeel = when {
+                herkalibreren -> 1f
+                hoekFout > BORD_MAX_HOEK -> 0f   // muurrichting past niet: enkel de plaats gebruiken
+                else -> BORD_DEEL
+            }
+            u.deelsNaar(doel, cam, hoekDeel, if (herkalibreren) 1f else BORD_DEEL)
+        } else {
+            u.verschoven((knoop.positie - geschat) * (if (herkalibreren) 1f else BORD_DEEL))
+        }
+        laatsteBord = knoopId to gelopenTotaal
+        uitlijning = nieuw
+        onzekerheid = kotlin.math.min(onzekerheid, ONZEKER_BORD)
+        naAnker(AnkerSoort.deurbord)
+        doel?.let { tekenRoute(it, kaartBehouden = true) }
+    }
+
+    /** Herkende foto van een bordje: even exact als een QR-code. */
+    override fun opBeeldAnker(knoopId: String, positie: Punt3, normaal: Punt3) {
+        val knoop = graaf.knopen[knoopId] ?: return
+        val meting = StartpuntMeting(knoopId, positie, normaal)
+        when (scherm) {
+            Scherm.Scannen -> if (knoop.qrNormaal != null) toonBevestigen(knoop, meting)
+            Scherm.Navigeren, is Scherm.VerdiepingWissel -> {
+                if (knoop.qrNormaal != null) {
+                    herijk(knoop, meting, AnkerSoort.beeld)
+                } else {
+                    // Geen muurrichting op het plan: enkel de plaats.
+                    val u = uitlijning ?: return
+                    uitlijning = u.verschoven(knoop.positie - u.planPunt(positie))
+                    onzekerheid = kotlin.math.min(onzekerheid, ONZEKER_BORD)
+                    naAnker(AnkerSoort.beeld)
+                    doel?.let { tekenRoute(it, kaartBehouden = true) }
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    /** Laatst gebruikte muren (gelopen meters), zodat we niet elk beeld bijsturen. */
+    private var laatsteMuurCorrectie = -1f
+
+    override fun opMuren(muren: List<MuurVlak>) {
+        if (scherm != Scherm.Navigeren || herkalibreren) return
+        val u = uitlijning ?: return
+        val cam = camera ?: return
+        if (!trackingGoed || gelopenTotaal - laatsteMuurCorrectie < MUUR_ELKE) return
+        val planMuren = muren.map { m ->
+            GangMatcher.PlanMuur(u.planPunt(m.midden), u.planRichting(m.richting.x, m.richting.z), m.lengte)
+        }
+        val c = GangMatcher.muurCorrectie(planMuren, u.planPunt(cam), routeStuk()) ?: return
+        val draai = c.hoek * MUUR_DEEL
+        val schuif = c.verschuiving * MUUR_DEEL
+        // Te kleine stapjes niet tekenen (de pijlen zouden onnodig hertekend worden).
+        if (kotlin.math.abs(draai) < MIN_MUUR_STAP && schuif.lengte < 0.08f) return
+        laatsteMuurCorrectie = gelopenTotaal
+        uitlijning = u.gedraaid(draai, cam).verschoven(schuif)
+        onzekerheid = kotlin.math.max(ONZEKER_QR, onzekerheid * 0.9f)
+        werkBetrouwbaarheidBij()
+        doel?.let { tekenRoute(it, kaartBehouden = true) }
     }
 
     override fun opQrTeVer(knoopId: String) {
@@ -503,6 +655,7 @@ class NavModel(
         if (spoor.size > 30) spoor.removeAt(0)
         val correctie = GangMatcher.richtingsfout(spoor, routeStuk()) ?: return
         uitlijning = u.bijgestuurd(correctie.first, correctie.second, camera)
+        onzekerheid = kotlin.math.max(ONZEKER_QR, onzekerheid * 0.7f)
         spoor.clear()
         doel?.let { tekenRoute(it, kaartBehouden = true) }
     }
@@ -527,21 +680,43 @@ class NavModel(
         // Vloer van de nieuwe verdieping: geschat op toestelhoogte, de AR verbetert hem zodra ze de vloer ziet.
         uitlijning = u.metVloer(camera.y - TOESTEL_HOOGTE)
         if (tekenRoute(d)) {
-            // Een QR-code op de nieuwe verdieping maakt het weer nauwkeurig: meteen voorstellen.
-            sindsQr = HERIJK_NA + 1f
-            herijkAdvies = true
+            // Op de trap drijft de AR het meest (geen vloer, veel draaien): uitdrukkelijk om een QR-code vragen.
+            onzekerheid = kotlin.math.max(onzekerheid, ONZEKER_NA_TRAP)
+            naTrap = true
             scherm = Scherm.Navigeren
+            werkBetrouwbaarheidBij()
         }
     }
 
-    private fun lijnUit(knoop: Knoop, meting: StartpuntMeting) {
+    private fun lijnUit(knoop: Knoop, meting: StartpuntMeting, onzeker: Float = ONZEKER_QR) {
         if (knoop.qrNormaal == null) return
         uitlijning = PlanUitlijning(gecorrigeerd(knoop), meting, vloerVoor(meting))
         anker = knoop to meting
         spoor.clear()
         trapStartY = null
-        sindsQr = 0f
-        herijkAdvies = false
+        onzekerheid = onzeker
+        werkBetrouwbaarheidBij()
+    }
+
+    /** Na elke herijking onderweg: wachten en vragen stoppen, melding tonen. */
+    private fun naAnker(soort: AnkerSoort) {
+        herkalibreren = false
+        naTrap = false
+        laatsteAnker = soort
+        bijgesteld++
+        werkBetrouwbaarheidBij()
+    }
+
+    private fun werkBetrouwbaarheidBij() {
+        val b = when {
+            uitlijning == null -> Betrouwbaarheid.goed
+            !trackingGoed || onzekerheid >= ONZEKER_LAAG || naTrap -> Betrouwbaarheid.laag
+            onzekerheid >= ONZEKER_MATIG -> Betrouwbaarheid.matig
+            else -> Betrouwbaarheid.goed
+        }
+        if (b != betrouwbaarheid) betrouwbaarheid = b
+        val advies = uitlijning != null && (onzekerheid >= ONZEKER_LAAG || naTrap)
+        if (advies != herijkAdvies) herijkAdvies = advies
     }
 
     /**
@@ -557,11 +732,12 @@ class NavModel(
         if (scherm == Scherm.Navigeren && d != null) tekenRoute(d)
     }
 
-    private fun herijk(knoop: Knoop, meting: StartpuntMeting) {
+    private fun herijk(knoop: Knoop, meting: StartpuntMeting, soort: AnkerSoort) {
         if (knoop.qrNormaal == null) return
         lijnUit(knoop, meting)
         startKnoop = knoop
         hulpOpen = false
+        if (scherm == Scherm.Navigeren || scherm is Scherm.VerdiepingWissel) naAnker(soort)
         val d = doel ?: return
         if (knoop.id == d.id) {
             ar?.wis()
@@ -621,6 +797,8 @@ class NavModel(
         instructie = v.instructie(0f)
         if (u != null && ar != null) {
             zichtbaar = BooleanArray(v.chevrons.size) { true }
+            bordAan = BooleanArray(v.bochtPunten.size) { true }
+            doelAan = true
             val tussen = tussenDoel
             val label = if (tussen != null) {
                 (if (tussen.soort == KnoopSoort.lift) "Lift" else "Trap") + " → " + graaf.naam(volgendeVerdieping ?: 0)
@@ -638,21 +816,49 @@ class NavModel(
             })
         } else {
             zichtbaar = BooleanArray(0)
+            bordAan = BooleanArray(0)
         }
         return true
     }
 
     companion object {
-        private const val RECENT_SLEUTEL = "recent"
-        private const val DOCENT_SLEUTEL = "docent"
-        private const val ROLSTOEL_SLEUTEL = "rolstoel"
-        private const val INGESTELD_SLEUTEL = "ingesteld"
-        private const val CORRECTIE_SLEUTEL = "qrdraai."
-        const val MAX_RECENT = 4
         const val AANKOMST_AFSTAND = 1.5f
         const val AFWIJKING_MAX = 3f
-        /** Na zoveel meter zonder QR-code stellen we voor om opnieuw te scannen (AR-drift ±1–2 %). */
-        const val HERIJK_NA = 30f
+        /** Fout op je plaats (meter) vlak na een QR-code of beeld. */
+        const val ONZEKER_QR = 0.3f
+        /** Na een deurbordje (bordje hangt naast de deur, tekst kan verkeerd gelezen zijn). */
+        const val ONZEKER_BORD = 0.6f
+        /** Startpunt uit de lijst gekozen: we nemen aan dat je ±50 cm voor de deur staat. */
+        const val ONZEKER_HANDMATIG = 1.2f
+        /** Extra fout als de tracking even wegvalt. */
+        const val ONZEKER_TRACKING = 0.3f
+        /** Na een trap zonder scan: meteen "laag", zodat we om een QR-code vragen. */
+        const val ONZEKER_NA_TRAP = 2.5f
+        /** Vanaf hier "matig" (oranje), vanaf [ONZEKER_LAAG] "laag" (rood) en vragen we om een QR-code. */
+        const val ONZEKER_MATIG = 1.0f
+        const val ONZEKER_LAAG = 2.0f
+        /**
+         * Drift per gelopen meter (±2 % zonder dieptesensor, ±1 % met LiDAR, zie de studie van Duke:
+         * 25 cm op 7 m met een iPhone 11, 3 cm met een LiDAR-iPhone; we blijven voorzichtig).
+         */
+        const val DRIFT = 0.02f
+        const val DRIFT_DIEPTE = 0.01f
+        /** Hoe ver de pijlen reiken als de plaats minder zeker is (goed = 8 m, [RouteVolger.ZICHTBARE_AFSTAND]). */
+        const val BEREIK_MATIG = 6f
+        const val BEREIK_LAAG = 4f
+        /** Deurbordje: maximaal zoveel meter van de schatting (anders vergissing), na "Herkalibreren" meer. */
+        const val BORD_SPRONG = 6f
+        const val BORD_SPRONG_HERKALIBREREN = 15f
+        /** Wijkt de muurrichting van een bordje meer af, dan enkel de plaats gebruiken. */
+        val BORD_MAX_HOEK = (25 * kotlin.math.PI / 180).toFloat()
+        /** Deel van het verschil dat een deurbordje bijstuurt. */
+        const val BORD_DEEL = 0.6f
+        /** Hetzelfde bordje pas na zoveel gelopen meter opnieuw gebruiken. */
+        const val BORD_HERHAAL = 4f
+        /** Muren: om de zoveel gelopen meter, telkens dit deel van de gemeten fout. */
+        const val MUUR_ELKE = 1f
+        const val MUUR_DEEL = 0.3f
+        val MIN_MUUR_STAP = (0.4 * kotlin.math.PI / 180).toFloat()
         /** Bordjes bij de bochten: zoveel meter boven de vloer (iets onder ooghoogte). */
         const val BORD_HOOGTE = 1.5f
         /** Zoveel stijgen/dalen per verdieping telt als "aangekomen" (een verdieping is ±3,5 m; tussenbordes ±1,7 m). */

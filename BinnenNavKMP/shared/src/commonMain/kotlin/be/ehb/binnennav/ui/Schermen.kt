@@ -70,6 +70,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import be.ehb.binnennav.nav.Draai
+import be.ehb.binnennav.nav.Betrouwbaarheid
+import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
@@ -87,6 +89,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import be.ehb.binnennav.model.RouteOverzicht
+import be.ehb.binnennav.model.Gebruiker
 import be.ehb.binnennav.model.Graaf
 import be.ehb.binnennav.model.Knoop
 import be.ehb.binnennav.model.KnoopSoort
@@ -119,7 +122,7 @@ fun Hoofdscherm(
     val t = taal.teksten()
     val o = taal.ontwerp()
     var locatieKeuze by remember { mutableStateOf(false) }
-    val kop = Kop(o, t.voorkeurenTitel, onTaal = { model.toonTaalKeuze() })
+    val kop = Kop(o, t.voorkeurenTitel, onTaal = { model.toonTaalKiezen() }, onInstellingen = { model.toonTaalKeuze() })
 
     MaterialTheme(colorScheme = kleurenSchema(LocalPalet.current)) {
         Box(Modifier.fillMaxSize().background(if (model.heeftAr) Color.Black else Papier)) {
@@ -128,6 +131,8 @@ fun Hoofdscherm(
             when (val s = model.scherm) {
                 // Scherm.Taal = welkom-/voorkeurenscherm (taal, docent/student, rolstoel, weergave).
                 Scherm.Taal -> VoorkeurenScherm(model, taal, weergave, o, kop, kiesTaal, kiesWeergave)
+                Scherm.TaalKiezen -> TaalScherm(model, taal, o, kop, kiesTaal)
+                Scherm.Profiel -> ProfielScherm(model, t, o, kop)
                 Scherm.Scannen ->
                     if (model.heeftAr) ScanScherm(model, t, o, taal, onHandmatig = { locatieKeuze = true })
                     else StartlocatieScherm(model, t, o, kop, onAnnuleer = null)
@@ -145,11 +150,13 @@ fun Hoofdscherm(
             if (locatieKeuze) StartlocatieScherm(model, t, o, kop, onAnnuleer = { locatieKeuze = false })
 
             // Terugknop: eerst wat erbovenop ligt sluiten, dan één scherm terug; op het startscherm sluit de app.
-            val kanTerug = locatieKeuze || model.hulpOpen || model.scherm != Scherm.Scannen
+            val eersteTaal = model.scherm == Scherm.TaalKiezen && model.eersteStart
+            val kanTerug = locatieKeuze || model.hulpOpen || (model.scherm != Scherm.Scannen && !eersteTaal)
             BackHandler(enabled = kanTerug) {
                 when {
                     locatieKeuze -> locatieKeuze = false
-                    model.scherm == Scherm.Taal -> model.taalGekozen()
+                    model.scherm == Scherm.Taal || model.scherm == Scherm.TaalKiezen -> model.taalGekozen()
+                    model.scherm == Scherm.Profiel -> model.toonTaalKiezen()
                     else -> model.terug()
                 }
             }
@@ -160,7 +167,7 @@ fun Hoofdscherm(
 // MARK: - Gedeelde opbouw
 
 /** Wat elk scherm bovenaan toont: logo, talen en kruimelpad. */
-private class Kop(val o: Ontwerp, val instellingen: String, val onTaal: () -> Unit)
+private class Kop(val o: Ontwerp, val instellingen: String, val onTaal: () -> Unit, val onInstellingen: () -> Unit)
 
 private fun Graaf.plek(k: Knoop, o: Ontwerp): String {
     val blok = k.naam.firstOrNull()?.takeIf { it.isLetter() }?.uppercaseChar()
@@ -196,7 +203,7 @@ private fun Pagina(
             )
             Spacer(Modifier.width(8.dp))
             // Instellingen: taal, student/docent, rolstoel, licht/donker, recente bestemmingen.
-            RondeKnop(Icons.Default.Settings, kop.instellingen) { kop.onTaal() }
+            RondeKnop(Icons.Default.Settings, kop.instellingen) { kop.onInstellingen() }
         }
         if (!compact) Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(48.dp)) {
@@ -453,6 +460,82 @@ private fun VoorkeurenScherm(
     }
 }
 
+// MARK: - 13 · Taal kiezen
+
+@Composable
+private fun TaalScherm(model: NavModel, taal: Taal, o: Ontwerp, kop: Kop, kiesTaal: (Taal) -> Unit) {
+    val eerste = model.eersteStart
+    val terug: (() -> Unit)? = if (eerste) null else ({ model.taalGekozen() })
+    Pagina(kop, o.kTaal, onTerug = terug, link = terug?.let { o.terug to it }) {
+        Titel(o.kiesTaal)
+        Tussen(12.dp)
+        Uitleg(o.andereTalen)
+        Tussen(20.dp)
+        for (tl in Taal.entries) {
+            PijlKeuze("${tl.vlag}  ${tl.naam}", null, tl == taal) {
+                kiesTaal(tl)
+                if (eerste) model.toonProfiel() else model.taalGekozen()
+            }
+            Tussen(12.dp)
+        }
+        if (!eerste) {
+            Tussen(8.dp)
+            Vak(Vlak) {
+                Text(o.routeBewaard, color = Inkt, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Tussen(4.dp)
+                Uitleg(o.routeBewaardUitleg)
+            }
+        }
+    }
+}
+
+// MARK: - 14 · Profiel kiezen
+
+@Composable
+private fun ProfielScherm(model: NavModel, t: Teksten, o: Ontwerp, kop: Kop) {
+    val g = model.gebruiker
+    Pagina(kop, o.kProfiel, onTerug = { model.toonTaalKiezen() }, link = o.terug to { model.toonTaalKiezen() }) {
+        Titel(t.wieBenJe)
+        Tussen(12.dp)
+        Uitleg(o.profielUitleg)
+        Tussen(20.dp)
+        PijlKeuze(t.student, t.studentUitleg, !g.docent && !g.rolstoel) { model.profielGekozen(Gebruiker(docent = false, rolstoel = false)) }
+        Tussen(12.dp)
+        PijlKeuze(t.docent, t.docentUitleg, g.docent && !g.rolstoel) { model.profielGekozen(Gebruiker(docent = true, rolstoel = false)) }
+        Tussen(12.dp)
+        PijlKeuze(o.rolstoelgebruiker, t.rolstoelUitleg, g.rolstoel, Iconen.Rolstoel) {
+            model.profielGekozen(Gebruiker(docent = false, rolstoel = true))
+        }
+        Tussen(20.dp)
+        Vak(Vlak) {
+            Text(o.laterWijzigen, color = Inkt, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Tussen(4.dp)
+            Uitleg(o.laterWijzigenUitleg)
+        }
+    }
+}
+
+/** Grote rij met pijl: één tik kiest en gaat meteen verder (schermen 13 en 14). */
+@Composable
+private fun PijlKeuze(titel: String, uitleg: String?, actief: Boolean, icoon: ImageVector? = null, kies: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(Rond).background(if (actief) Limoen else Vlak)
+            .border(2.dp, if (actief) Donker else Rand, Rond)
+            .clickable(role = Role.Button, onClick = kies).heightIn(min = 64.dp).padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icoon != null) {
+            Icon(icoon, null, tint = Donker, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.width(14.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(titel, color = Donker, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            if (uitleg != null) Text(uitleg, color = Grijs, fontSize = 14.sp)
+        }
+        Text("→", color = Donker, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
 /** Grote keuzerij (één van meerdere), zoals de lokaalrijen. */
 @Composable
 private fun Keuze(titel: String, uitleg: String, actief: Boolean, kies: () -> Unit) {
@@ -487,7 +570,7 @@ private fun ScanScherm(model: NavModel, t: Teksten, o: Ontwerp, taal: Taal, onHa
                 Text("↗ BinnenNav", color = Donker, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text(
                     taal.vlag, fontSize = 22.sp,
-                    modifier = Modifier.clip(CircleShape).background(Zacht).clickable { model.toonTaalKeuze() }.padding(8.dp),
+                    modifier = Modifier.clip(CircleShape).background(Zacht).clickable { model.toonTaalKiezen() }.padding(8.dp),
                 )
                 Spacer(Modifier.width(8.dp))
                 RondeKnop(Icons.Default.Settings, t.voorkeurenTitel) { model.toonTaalKeuze() }
@@ -847,14 +930,52 @@ private fun ArNavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp) {
             Tussen(8.dp)
             Surface(shape = Rond, color = Color.Black.copy(alpha = 0.6f)) { Text(t.bewegen, color = Color.White, modifier = Modifier.padding(14.dp)) }
         }
-        // Na een tijd zonder QR-code verschuiven de pijlen: voorstellen om bij een deur te scannen.
-        if (model.herijkAdvies && model.trackingGoed && !model.vanRoute) {
+        Tussen(8.dp)
+        BetrouwbaarheidRij(model, t)
+        if (model.herkalibreren) {
+            // Wachten op een QR-code of deurbordje; die telt dan volledig, ook ver van de schatting.
+            Tussen(8.dp)
+            Surface(shape = Rond, color = Vlak.copy(alpha = 0.95f), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(color = Donker, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(t.herkalibrerenUitleg, color = Inkt, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { model.hulpOpen = true }) { Text(t.geenCodeInZicht, color = Donker) }
+                        TextButton(onClick = { model.stopHerkalibreren() }) { Text(t.annuleren, color = Donker, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+            }
+        } else if (model.herijkAdvies && model.trackingGoed && !model.vanRoute) {
+            // Plaats onzeker (lang geen code, of net na een trap): vragen om bij een deur te scannen.
             Tussen(8.dp)
             Surface(shape = Rond, color = Vlak.copy(alpha = 0.92f), modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Iconen.Deur, null, tint = Donker, modifier = Modifier.size(22.dp))
+                    Icon(if (model.naTrap) Iconen.Trap else Iconen.Deur, null, tint = Donker, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(10.dp))
-                    Text(t.herijkAdvies, color = Inkt, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (model.naTrap) t.naTrapScan else t.herijkAdvies, color = Inkt, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        // Korte bevestiging na elke herijking onderweg (QR-code, deurbordje).
+        var toonBijgesteld by remember { mutableStateOf(false) }
+        LaunchedEffect(model.bijgesteld) {
+            if (model.bijgesteld == 0) return@LaunchedEffect
+            toonBijgesteld = true
+            delay(2500)
+            toonBijgesteld = false
+        }
+        val soort = model.laatsteAnker
+        if (toonBijgesteld && soort != null) {
+            Tril(model.bijgesteld, HapticFeedbackType.Confirm)
+            Tussen(8.dp)
+            Surface(shape = Rond, color = Donker.copy(alpha = 0.92f), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(12.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Check, null, tint = LimoenFel, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(t.bijgesteld(soort), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -896,7 +1017,11 @@ private fun ArNavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp) {
         }
         PlanKaart(
             model.graaf, model.startKnoop?.verdieping ?: doel.verdieping, model.route,
-            Modifier.fillMaxWidth().then(if (groteKaart) Modifier.weight(1f) else Modifier.height(170.dp)).clip(Rond).border(1.dp, Rand, Rond),
+            // Plaats onzeker: het kaartje wordt groter, als terugval voor de pijlen (die dan minder ver reiken).
+            Modifier.fillMaxWidth().then(
+                if (groteKaart) Modifier.weight(1f)
+                else Modifier.height(if (model.betrouwbaarheid == Betrouwbaarheid.laag) 250.dp else 170.dp)
+            ).clip(Rond).border(1.dp, Rand, Rond),
             positie = model.kaartPositie, richting = model.kaartRichting, volg = !groteKaart,
             afgelegd = model.afgelegd, knoppen = t.kaartKnoppen,
         )
@@ -915,6 +1040,40 @@ private fun ArNavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp) {
             }
             Tussen(8.dp)
             Voortgang(model, t, Grijs)
+        }
+    }
+}
+
+/**
+ * Hoe zeker is je plaats? Gekleurd bolletje + tekst, en de knop "Herkalibreren" (wacht op de volgende
+ * QR-code of het volgende deurbordje en vertrouwt die dan volledig).
+ */
+@Composable
+private fun BetrouwbaarheidRij(model: NavModel, t: Teksten) {
+    val b = model.betrouwbaarheid
+    val kleur by animateColorAsState(
+        when (b) {
+            Betrouwbaarheid.goed -> Color(0xFF2E9E5B)
+            Betrouwbaarheid.matig -> Oranje
+            Betrouwbaarheid.laag -> Color(0xFFD64545)
+        }
+    )
+    Surface(shape = Rond, color = Color.Black.copy(alpha = 0.55f)) {
+        Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(12.dp).clip(CircleShape).background(kleur))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                t.betrouwbaarheid(b), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            Spacer(Modifier.width(4.dp))
+            if (!model.herkalibreren) {
+                TextButton(onClick = { model.herkalibreer() }) {
+                    Text(t.herkalibreren, color = LimoenFel, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                Spacer(Modifier.height(48.dp))
+            }
         }
     }
 }

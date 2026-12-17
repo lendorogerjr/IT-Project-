@@ -62,6 +62,29 @@ class PlanUitlijning private constructor(
         return PlanUitlijning(nieuweHoek, planPunt(spil), Punt3(spil.x, vloerHoogte, spil.z), vloerHoogte)
     }
 
+    /** Richting bijsturen met [delta] radialen, rond [spil] (je plaats op het plan blijft dezelfde). */
+    fun gedraaid(delta: Float, spil: Punt3): PlanUitlijning =
+        PlanUitlijning(hoek + delta, planPunt(spil), Punt3(spil.x, vloerHoogte, spil.z), vloerHoogte)
+
+    /** Alles op het plan [delta] meter verschuiven (bv. je stip terug naar het midden van de gang). */
+    fun verschoven(delta: Vec2): PlanUitlijning = PlanUitlijning(hoek, planAnker + delta, wereldAnker, vloerHoogte)
+
+    /**
+     * Een deel van de weg naar een andere uitlijning [doel] (bv. uit een deurbordje): [hoekDeel] van het
+     * hoekverschil en [plaatsDeel] van het verschil in plaats bij [spil]. 1 en 1 = helemaal [doel].
+     * Zo vertrouwen we een minder zekere meting maar half, en verspringen de pijlen niet.
+     */
+    fun deelsNaar(doel: PlanUitlijning, spil: Punt3, hoekDeel: Float, plaatsDeel: Float): PlanUitlijning {
+        val nu = planPunt(spil)
+        val daar = doel.planPunt(spil)
+        return PlanUitlijning(
+            hoek + hoekVerschil(doel.hoek, hoek) * hoekDeel,
+            nu + (daar - nu) * plaatsDeel,
+            Punt3(spil.x, vloerHoogte, spil.z),
+            vloerHoogte,
+        )
+    }
+
     /** Plan → wereld, op [hoogte] boven de vloer. */
     fun wereldPunt(plan: Vec2, hoogte: Float = 0f): Punt3 {
         val dx = plan.x - planAnker.x
@@ -85,6 +108,15 @@ class PlanUitlijning private constructor(
     companion object {
         /** Hoek van een horizontale richting, in dezelfde draaizin als de draaiing hierboven. */
         fun hoekVan(x: Float, z: Float): Float = atan2(-z, x)
+
+        /** a − b, teruggebracht tot −π…π. */
+        fun hoekVerschil(a: Float, b: Float): Float {
+            var d = a - b
+            val pi = kotlin.math.PI.toFloat()
+            while (d > pi) d -= 2 * pi
+            while (d < -pi) d += 2 * pi
+            return d
+        }
     }
 }
 

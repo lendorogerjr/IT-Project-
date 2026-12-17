@@ -395,4 +395,25 @@ class LokalisatieTest {
         m.opArNietBeschikbaar()
         assertTrue(!m.heeftAr)
     }
+
+    @Test
+    fun eersteStartEerstTaalDanProfiel() {
+        // Figma 13 en 14: eerst de taal, dan het profiel; daarna naar het scanscherm en niet opnieuw tonen.
+        val g = Graaf(listOf(Knoop("A", "A", KnoopSoort.lokaal, 0f, 0f, 0, Vec2(0f, 1f))), emptyList())
+        val opslag = mutableMapOf<String, String>()
+        val m = be.ehb.binnennav.nav.NavModel(g, null, { opslag[it] }, { k, v -> opslag[k] = v })
+        assertTrue(m.eersteStart)
+        m.toonTaalKiezen()
+        assertEquals(be.ehb.binnennav.nav.Scherm.TaalKiezen, m.scherm)
+        m.toonProfiel()
+        assertEquals(be.ehb.binnennav.nav.Scherm.Profiel, m.scherm)
+        m.profielGekozen(be.ehb.binnennav.model.Gebruiker(rolstoel = true))
+        assertEquals(be.ehb.binnennav.nav.Scherm.Scannen, m.scherm)
+        assertTrue(m.gebruiker.rolstoel)
+        assertTrue(!m.eersteStart)
+        // Later: NL · FR · EN opent enkel de taalkeuze en keert terug naar waar je was.
+        m.toonTaalKiezen()
+        m.taalGekozen()
+        assertEquals(be.ehb.binnennav.nav.Scherm.Scannen, m.scherm)
+    }
 }

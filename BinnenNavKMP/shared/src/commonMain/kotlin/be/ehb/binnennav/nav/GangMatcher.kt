@@ -49,6 +49,79 @@ object GangMatcher {
         return if (abs(fout) in MIN_FOUT..MAX_FOUT) gelopen.genormaliseerd() to gang.genormaliseerd() else null
     }
 
+    /** Een muur uit de AR, omgezet naar het plan. */
+    data class PlanMuur(val midden: Vec2, val richting: Vec2, val lengte: Float)
+
+    /**
+     * Correctie uit de muren rond je: [hoek] (radialen, voor [PlanUitlijning.gedraaid]) en [verschuiving]
+     * (meter op het plan, voor [PlanUitlijning.verschoven]). Nog zonder demping: de oproeper neemt er een deel van.
+     */
+    data class MuurCorrectie(val hoek: Float, val verschuiving: Vec2)
+
+    /** Muren korter dan dit (meter) zijn eerder kasten, deuren of ruis. */
+    const val MIN_MUUR = 1.5f
+    /** Samen minstens zoveel meter muur langs de gang voor we de richting bijsturen. */
+    const val MIN_MUREN_SAMEN = 2.5f
+    /** Muren die meer dan dit afwijken van de gang zijn dwarse muren of een andere gang. */
+    val MAX_MUUR_FOUT = graden(12f)
+    /** Kleinere hoekfouten negeren we (ruis van de vlakken). */
+    val MIN_MUUR_FOUT = graden(1.5f)
+
+    /**
+     * Gangen hebben rechte muren evenwijdig met de gang op het plan. Lopen de muren die de AR ziet (met
+     * LiDAR al na een paar beelden) een paar graden schuin, dan is de uitlijning gedraaid: die hoek komt terug.
+     * Zie je een muur links én rechts, dan kennen we ook het midden van de gang: hoeveel je stip ernaast ligt
+     * komt terug als verschuiving. Null = niets bruikbaars (geen gang, bij een hoek, te weinig muur).
+     */
+    fun muurCorrectie(muren: List<PlanMuur>, positie: Vec2, routePunten: List<Vec2>): MuurCorrectie? {
+        val route = rechteStukken(routePunten)
+        val i = dichtsteStuk(positie, route) ?: return null
+        val a = route[i]
+        val gang = route[i + 1] - a
+        val l = gang.lengte
+        if (l < 4f) return null
+        val u = gang.genormaliseerd()
+        val n = Vec2(-u.z, u.x)
+        val langs = (positie - a).dot(u)
+        val opzij = (positie - a).dot(n)
+        // Bij het begin of einde van een stuk (bocht, kruispunt) staan er dwarse muren: niets doen.
+        if (langs < 1.5f || langs > l - 1.5f || abs(opzij) > VASTZET_AFSTAND) return null
+
+        data class Meting(val fout: Float, val lengte: Float, val opzij: Float)
+        val metingen = muren.mapNotNull { m ->
+            if (m.lengte < MIN_MUUR || m.richting.lengte < 0.1f) return@mapNotNull null
+            var w = m.richting.genormaliseerd()
+            if (w.dot(u) < 0f) w = w * -1f
+            val fout = hoek(u, w)
+            if (abs(fout) > MAX_MUUR_FOUT) return@mapNotNull null
+            val mLangs = (m.midden - a).dot(u)
+            val mOpzij = (m.midden - a).dot(n)
+            // Enkel muren van dit stuk gang en vlak bij jou.
+            if (mLangs < -1f || mLangs > l + 1f || abs(mOpzij - opzij) > 4f) return@mapNotNull null
+            Meting(fout, m.lengte, mOpzij)
+        }
+        if (metingen.sumOf { it.lengte.toDouble() } < MIN_MUREN_SAMEN) return null
+        // Uitschieters weg: enkel muren binnen 5° van de mediaan.
+        val mediaan = metingen.sortedBy { it.fout }[metingen.size / 2].fout
+        val goed = metingen.filter { abs(it.fout - mediaan) < graden(5f) }
+        val totaal = goed.sumOf { it.lengte.toDouble() }.toFloat()
+        if (totaal < MIN_MUREN_SAMEN) return null
+        val fout = goed.sumOf { (it.fout * it.lengte).toDouble() }.toFloat() / totaal
+        // Muur scheef t.o.v. de gang = uitlijning draait −fout te veel (zelfde afspraak als bijgestuurd()).
+        val draai = if (abs(fout) >= MIN_MUUR_FOUT) -fout else 0f
+
+        // Midden van de gang uit de dichtste muur links en rechts van je.
+        var verschuiving = Vec2(0f, 0f)
+        val links = goed.filter { it.opzij < opzij }.maxOfOrNull { it.opzij }
+        val rechts = goed.filter { it.opzij > opzij }.minOfOrNull { it.opzij }
+        if (links != null && rechts != null && rechts - links in 1.2f..6f) {
+            val midden = (links + rechts) / 2f
+            if (abs(midden) in 0.25f..VASTZET_AFSTAND) verschuiving = n * -midden
+        }
+        if (draai == 0f && verschuiving.lengte == 0f) return null
+        return MuurCorrectie(draai, verschuiving)
+    }
+
     /** Punten waar de route minder dan 10° afbuigt weglaten: wat overblijft zijn de rechte stukken. */
     fun rechteStukken(punten: List<Vec2>): List<Vec2> {
         if (punten.size < 3) return punten
