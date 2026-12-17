@@ -27,6 +27,11 @@ interface Teksten {
     val zoekQr: String
     fun qrGevonden(naam: String): String
     fun qrTeVer(naam: String): String
+    fun qrPlat(naam: String): String
+    /** Bevestigscherm met AR: klopt de pijl op de kaart met waar je kijkt? */
+    val richtingCheck: String
+    val draaiKaart: String
+    fun gedraaid(kwarten: Int): String
     fun qrOnbekend(code: String): String
     val geenQr: String
     val bewegen: String
@@ -79,6 +84,15 @@ interface Teksten {
     fun draai(d: be.ehb.binnennav.nav.Draai): String
     /** Na een tijd zonder QR-code: opnieuw scannen om de pijlen bij te stellen. */
     val herijkAdvies: String
+    /** Indicator van hoe zeker de app is van je plaats. */
+    fun betrouwbaarheid(b: be.ehb.binnennav.nav.Betrouwbaarheid): String
+    val herkalibreren: String
+    val herkalibrerenUitleg: String
+    val geenCodeInZicht: String
+    val annuleren: String
+    /** Na een trap of lift: de AR is daar het minst zeker. */
+    val naTrapScan: String
+    fun bijgesteld(soort: be.ehb.binnennav.nav.AnkerSoort): String
     val kaartKnoppen: be.ehb.binnennav.ui.KaartKnoppen
     val recentWissen: String
     val recentLeeg: String
@@ -121,6 +135,10 @@ object NL : Teksten {
     override val zoekQr = "QR-code zoeken…"
     override fun qrGevonden(naam: String) = "QR-code $naam gevonden. Houd stil…"
     override fun qrTeVer(naam: String) = "QR-code $naam gezien. Kom iets dichterbij."
+    override fun qrPlat(naam: String) = "QR-code $naam ligt plat. Hang hem rechtop aan de muur naast de deur (of hou hem rechtop)."
+    override val richtingCheck = "Kijk naar de kaart: wijst de blauwe kegel dezelfde kant op als jij? Zo niet, draai de kaart tot hij klopt."
+    override val draaiKaart = "Draai de kaart 90°"
+    override fun gedraaid(kwarten: Int) = "Kaart ${kwarten * 90}° gedraaid voor deze code (wordt onthouden)."
     override fun qrOnbekend(code: String) = "QR-code „$code” hoort niet bij dit gebouw."
     override val geenQr = "Geen QR-code? Kies je locatie"
     override val bewegen = "Beweeg je toestel langzaam rond…"
@@ -182,6 +200,21 @@ object NL : Teksten {
         else -> "Draai je om"
     }
     override val herijkAdvies = "Scan een QR-code naast een deur om de pijlen bij te stellen"
+    override fun betrouwbaarheid(b: be.ehb.binnennav.nav.Betrouwbaarheid) = when (b) {
+        be.ehb.binnennav.nav.Betrouwbaarheid.goed -> "Plaats nauwkeurig"
+        be.ehb.binnennav.nav.Betrouwbaarheid.matig -> "Plaats ongeveer juist"
+        be.ehb.binnennav.nav.Betrouwbaarheid.laag -> "Plaats onzeker"
+    }
+    override val herkalibreren = "Herkalibreren"
+    override val herkalibrerenUitleg = "Richt de camera op de QR-code naast een deur, of op een deurbordje in de buurt."
+    override val geenCodeInZicht = "Geen code in de buurt"
+    override val annuleren = "Annuleren"
+    override val naTrapScan = "Nieuwe verdieping: scan de QR-code aan de eerste deur, dan kloppen de pijlen weer."
+    override fun bijgesteld(soort: be.ehb.binnennav.nav.AnkerSoort) = when (soort) {
+        be.ehb.binnennav.nav.AnkerSoort.qr -> "Pijlen bijgesteld met de QR-code"
+        be.ehb.binnennav.nav.AnkerSoort.deurbord -> "Pijlen bijgesteld met het deurbordje"
+        be.ehb.binnennav.nav.AnkerSoort.beeld -> "Pijlen bijgesteld met het bordje"
+    }
     override val kaartKnoppen = KaartKnoppen("Terug naar je positie", "Noorden boven", "Looprichting boven")
     override val recentWissen = "Recente bestemmingen wissen"
     override val recentLeeg = "Geen recente bestemmingen"
@@ -228,6 +261,10 @@ object FR : Teksten {
     override val zoekQr = "Recherche du QR code…"
     override fun qrGevonden(naam: String) = "QR code $naam trouvé. Ne bouge pas…"
     override fun qrTeVer(naam: String) = "QR code $naam vu. Approche-toi un peu."
+    override fun qrPlat(naam: String) = "Le QR code $naam est à plat. Accroche-le droit au mur à côté de la porte (ou tiens-le droit)."
+    override val richtingCheck = "Regarde le plan : le cône bleu pointe-t-il dans la même direction que toi ? Sinon, tourne le plan jusqu'à ce que ce soit juste."
+    override val draaiKaart = "Tourner le plan de 90°"
+    override fun gedraaid(kwarten: Int) = "Plan tourné de ${kwarten * 90}° pour ce code (mémorisé)."
     override fun qrOnbekend(code: String) = "Le QR code « $code » n'appartient pas à ce bâtiment."
     override val geenQr = "Pas de QR code ? Choisis ta position"
     override val bewegen = "Déplace lentement ton appareil…"
@@ -289,6 +326,21 @@ object FR : Teksten {
         else -> "Fais demi-tour"
     }
     override val herijkAdvies = "Scanne un QR code près d'une porte pour réajuster les flèches"
+    override fun betrouwbaarheid(b: be.ehb.binnennav.nav.Betrouwbaarheid) = when (b) {
+        be.ehb.binnennav.nav.Betrouwbaarheid.goed -> "Position précise"
+        be.ehb.binnennav.nav.Betrouwbaarheid.matig -> "Position approximative"
+        be.ehb.binnennav.nav.Betrouwbaarheid.laag -> "Position incertaine"
+    }
+    override val herkalibreren = "Recalibrer"
+    override val herkalibrerenUitleg = "Vise le QR code à côté d'une porte, ou une plaque de porte proche."
+    override val geenCodeInZicht = "Aucun code à proximité"
+    override val annuleren = "Annuler"
+    override val naTrapScan = "Nouvel étage : scanne le QR code de la première porte pour réajuster les flèches."
+    override fun bijgesteld(soort: be.ehb.binnennav.nav.AnkerSoort) = when (soort) {
+        be.ehb.binnennav.nav.AnkerSoort.qr -> "Flèches réajustées avec le QR code"
+        be.ehb.binnennav.nav.AnkerSoort.deurbord -> "Flèches réajustées avec la plaque de porte"
+        be.ehb.binnennav.nav.AnkerSoort.beeld -> "Flèches réajustées avec le panneau"
+    }
     override val kaartKnoppen = KaartKnoppen("Revenir à ta position", "Nord en haut", "Direction de marche en haut")
     override val recentWissen = "Effacer les destinations récentes"
     override val recentLeeg = "Aucune destination récente"
@@ -335,6 +387,10 @@ object EN : Teksten {
     override val zoekQr = "Looking for a QR code…"
     override fun qrGevonden(naam: String) = "QR code $naam found. Hold still…"
     override fun qrTeVer(naam: String) = "QR code $naam seen. Move a bit closer."
+    override fun qrPlat(naam: String) = "QR code $naam is lying flat. Hang it upright on the wall next to the door (or hold it upright)."
+    override val richtingCheck = "Look at the map: does the blue cone point the same way you face? If not, rotate the map until it does."
+    override val draaiKaart = "Rotate map 90°"
+    override fun gedraaid(kwarten: Int) = "Map rotated ${kwarten * 90}° for this code (remembered)."
     override fun qrOnbekend(code: String) = "QR code “$code” doesn't belong to this building."
     override val geenQr = "No QR code? Choose your location"
     override val bewegen = "Move your device around slowly…"
@@ -396,6 +452,21 @@ object EN : Teksten {
         else -> "Turn around"
     }
     override val herijkAdvies = "Scan a QR code next to a door to realign the arrows"
+    override fun betrouwbaarheid(b: be.ehb.binnennav.nav.Betrouwbaarheid) = when (b) {
+        be.ehb.binnennav.nav.Betrouwbaarheid.goed -> "Position accurate"
+        be.ehb.binnennav.nav.Betrouwbaarheid.matig -> "Position approximate"
+        be.ehb.binnennav.nav.Betrouwbaarheid.laag -> "Position uncertain"
+    }
+    override val herkalibreren = "Recalibrate"
+    override val herkalibrerenUitleg = "Point the camera at the QR code next to a door, or at a nearby door sign."
+    override val geenCodeInZicht = "No code nearby"
+    override val annuleren = "Cancel"
+    override val naTrapScan = "New floor: scan the QR code at the first door to realign the arrows."
+    override fun bijgesteld(soort: be.ehb.binnennav.nav.AnkerSoort) = when (soort) {
+        be.ehb.binnennav.nav.AnkerSoort.qr -> "Arrows realigned with the QR code"
+        be.ehb.binnennav.nav.AnkerSoort.deurbord -> "Arrows realigned with the door sign"
+        be.ehb.binnennav.nav.AnkerSoort.beeld -> "Arrows realigned with the sign"
+    }
     override val kaartKnoppen = KaartKnoppen("Back to your position", "North up", "Heading up")
     override val recentWissen = "Clear recent destinations"
     override val recentLeeg = "No recent destinations"

@@ -101,6 +101,15 @@ interface Ontwerp {
     val andereTalen: String
     val routeBewaard: String
     val routeBewaardUitleg: String
+    val kiesTaal: String
+    val terug: String
+
+    // 14 · Profiel
+    val kProfiel: String
+    val profielUitleg: String
+    val rolstoelgebruiker: String
+    val laterWijzigen: String
+    val laterWijzigenUitleg: String
 }
 
 object OntwerpNL : Ontwerp {
@@ -191,6 +200,14 @@ object OntwerpNL : Ontwerp {
     override val andereTalen = "Choisissez votre langue\nChoose your language"
     override val routeBewaard = "Je route blijft bewaard."
     override val routeBewaardUitleg = "Alleen de taal van de uitleg verandert."
+    override val kiesTaal = "Kies je taal"
+    override val terug = "Terug"
+
+    override val kProfiel = "PROFIEL"
+    override val profielUitleg = "Zo tonen we meteen de juiste route voor jou."
+    override val rolstoelgebruiker = "Rolstoelgebruiker"
+    override val laterWijzigen = "Je kan dit later wijzigen."
+    override val laterWijzigenUitleg = "Automatisch passende instellingen (bv. zonder trappen)."
 }
 
 object OntwerpFR : Ontwerp {
@@ -281,6 +298,14 @@ object OntwerpFR : Ontwerp {
     override val andereTalen = "Kies je taal\nChoose your language"
     override val routeBewaard = "Votre itinéraire est conservé."
     override val routeBewaardUitleg = "Seule la langue des explications change."
+    override val kiesTaal = "Choisissez votre langue"
+    override val terug = "Retour"
+
+    override val kProfiel = "PROFIL"
+    override val profielUitleg = "Ainsi, nous vous montrons tout de suite le bon itinéraire."
+    override val rolstoelgebruiker = "En fauteuil roulant"
+    override val laterWijzigen = "Vous pourrez changer cela plus tard."
+    override val laterWijzigenUitleg = "Réglages adaptés automatiquement (p. ex. sans escaliers)."
 }
 
 object OntwerpEN : Ontwerp {
@@ -371,6 +396,14 @@ object OntwerpEN : Ontwerp {
     override val andereTalen = "Kies je taal\nChoisissez votre langue"
     override val routeBewaard = "Your route is kept."
     override val routeBewaardUitleg = "Only the language of the instructions changes."
+    override val kiesTaal = "Choose your language"
+    override val terug = "Back"
+
+    override val kProfiel = "PROFILE"
+    override val profielUitleg = "So we can show you the right route straight away."
+    override val rolstoelgebruiker = "Wheelchair user"
+    override val laterWijzigen = "You can change this later."
+    override val laterWijzigenUitleg = "Settings adapt automatically (e.g. no stairs)."
 }
 
 fun Taal.ontwerp(): Ontwerp = when (this) {

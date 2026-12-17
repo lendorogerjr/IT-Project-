@@ -158,7 +158,7 @@ class QrTest {
 
 /** Hele AR-keten zonder toestel: QR-scan → bevestigen → route → pijlen → vloer gecorrigeerd → aankomst. */
 class ArKetenTest {
-    private class NepAr : be.ehb.binnennav.nav.ArBediening {
+    class NepAr : be.ehb.binnennav.nav.ArBediening {
         var routes = mutableListOf<List<be.ehb.binnennav.nav.Chevron>>()
         override fun zetLuisteraar(luisteraar: be.ehb.binnennav.nav.ArLuisteraar?) {}
         override fun toonRoute(chevrons: List<be.ehb.binnennav.nav.Chevron>, doel: Punt3, doelNaam: String) { routes.add(chevrons) }
@@ -248,5 +248,172 @@ class NavigatieHulpTest {
         assertEquals(Vec2(10f, 0f), be.ehb.binnennav.ui.volgendeBocht(k, 0f))
         assertEquals(Vec2(10f, 10f), be.ehb.binnennav.ui.volgendeBocht(k, 12f))
         assertEquals(null, be.ehb.binnennav.ui.volgendeBocht(k, 25f))
+    }
+}
+
+class ZoekTest {
+    @Test
+    fun nummerZonderGebouwletterKomtEerst() {
+        val g = Graaf(
+            listOf(
+                Knoop("X1101", "B1101", KnoopSoort.lokaal, 0f, 0f, 0),
+                Knoop("X101", "A101", KnoopSoort.lokaal, 1f, 0f, 0),
+                Knoop("X1010", "C1010", KnoopSoort.lokaal, 2f, 0f, 0),
+            ),
+            emptyList(),
+        )
+        assertEquals(listOf("A101", "C1010", "B1101"), g.zoekLokalen("101").map { it.naam })
+    }
+}
+
+/** Bevestigscherm: kijkrichting op de kaart en de kwartdraai per QR-code (als het plan de muur verkeerd heeft). */
+class RichtingCorrectieTest {
+    @Test
+    fun kwartdraaiWordtToegepastEnOnthouden() {
+        val g = Graaf(
+            listOf(
+                Knoop("A", "A", KnoopSoort.lokaal, 0f, 0f, 0, Vec2(0f, 1f)),
+                Knoop("B", "B", KnoopSoort.lokaal, 10f, 0f, 0),
+            ),
+            listOf(Verbinding("A", "B")),
+        )
+        val opslag = mutableMapOf<String, String>()
+        val ar = object : be.ehb.binnennav.nav.ArBediening {
+            override fun zetLuisteraar(luisteraar: be.ehb.binnennav.nav.ArLuisteraar?) {}
+            override fun toonRoute(chevrons: List<be.ehb.binnennav.nav.Chevron>, doel: Punt3, doelNaam: String) {}
+            override fun zetZichtbaar(index: Int, zichtbaar: Boolean) {}
+            override fun wis() {}
+        }
+        val m = be.ehb.binnennav.nav.NavModel(g, ar, { opslag[it] }, { k, v -> opslag[k] = v })
+        repeat(4) { m.opQr("A", Punt3(0f, 1.4f, 0f), Punt3(0f, 0f, 1f)) }
+        // Weg van de muur kijken (+z in de wereld) = de gang in = +z op het plan.
+        m.opFrame(Punt3(0f, 1.3f, 1f), 0f, 1f, Float.NaN, true)
+        val r = assertNotNull(m.kaartRichting)
+        assertTrue(abs(r.x) < 0.01f && abs(r.z - 1f) < 0.01f, "$r")
+
+        m.draaiStart()
+        assertEquals("1", opslag["qrdraai.A"])
+        m.opFrame(Punt3(0f, 1.3f, 1.1f), 0f, 1f, Float.NaN, true)
+        val r2 = assertNotNull(m.kaartRichting)
+        assertTrue(abs(r2.x + 1f) < 0.01f && abs(r2.z) < 0.01f, "$r2")
+    }
+
+    @Test
+    fun platteCodeLijntNietUit() {
+        val g = Graaf(listOf(Knoop("A", "A", KnoopSoort.lokaal, 0f, 0f, 0, Vec2(0f, 1f))), emptyList())
+        val m = be.ehb.binnennav.nav.NavModel(g, null)
+        m.opQrPlat("A")
+        assertEquals(be.ehb.binnennav.nav.ScanStatus.Plat("A"), m.scanStatus)
+    }
+}
+
+/** Map matching: stip op de gang, drift van de richting bijsturen, verdieping wisselen zonder nieuwe scan. */
+class LokalisatieTest {
+    private fun bijna(a: Float, b: Float, marge: Float = 0.02f) = assertTrue(abs(a - b) < marge, "$a ≠ $b")
+    private fun rond(graden: Float, l: Float = 1f): Vec2 {
+        val r = graden * kotlin.math.PI.toFloat() / 180f
+        return Vec2(kotlin.math.cos(r) * l, kotlin.math.sin(r) * l)
+    }
+
+    @Test
+    fun stipGaatOpDeGang() {
+        val gang = listOf(Vec2(0f, 0f), Vec2(20f, 0f))
+        assertEquals(Vec2(5f, 0f), be.ehb.binnennav.nav.GangMatcher.vastzetten(Vec2(5f, 1.5f), gang))
+        assertEquals(Vec2(5f, 4f), be.ehb.binnennav.nav.GangMatcher.vastzetten(Vec2(5f, 4f), gang))
+    }
+
+    @Test
+    fun kleineRichtingsfoutWordtGevonden() {
+        // Gang langs x in stukjes van 2 m (zoals in de graaf); je loopt 8 m onder 5° ernaast.
+        val gang = (0..10).map { Vec2(it * 2f, 0f) }
+        val schuin = (0..16).map { rond(5f, it * 0.5f) + Vec2(2f, 0f) }
+        val fout = assertNotNull(be.ehb.binnennav.nav.GangMatcher.richtingsfout(schuin, gang))
+        bijna(fout.second.x, 1f); bijna(fout.second.z, 0f)
+        // 25° is geen drift maar een andere weg; 3 m is te kort.
+        assertEquals(null, be.ehb.binnennav.nav.GangMatcher.richtingsfout((0..16).map { rond(25f, it * 0.5f) + Vec2(2f, 0f) }, gang))
+        assertEquals(null, be.ehb.binnennav.nav.GangMatcher.richtingsfout(schuin.take(6), gang))
+    }
+
+    @Test
+    fun bijsturenMaaktGelopenRichtingGelijkAanGang() {
+        val knoop = Knoop("A", "A", KnoopSoort.lokaal, 3f, 4f, 0, Vec2(0f, 1f))
+        val u = PlanUitlijning(knoop, StartpuntMeting("A", Punt3(1f, 1.4f, 2f), Punt3(1f, 0f, 0f)), 0f)
+        val wereld = Punt3(0.3f, 0f, 1f)   // een gelopen richting in de AR-wereld
+        val gelopen = u.planRichting(wereld.x, wereld.z).genormaliseerd()
+        val gang = Vec2(1f, 0f)
+        val camera = Punt3(2f, 1.3f, 5f)
+        val v = u.bijgestuurd(gelopen, gang, camera)
+        val nu = v.planRichting(wereld.x, wereld.z).genormaliseerd()
+        bijna(nu.x, gang.x); bijna(nu.z, gang.z)
+        // Je plaats op het plan verspringt niet.
+        val voor = u.planPunt(camera); val na = v.planPunt(camera)
+        bijna(voor.x, na.x); bijna(voor.z, na.z)
+    }
+
+    @Test
+    fun naDeTrapVerderZonderNieuweScan() {
+        val g = Graaf(
+            listOf(
+                Knoop("A", "A", KnoopSoort.lokaal, 0f, 0f, 0, Vec2(0f, 1f)),
+                Knoop("T0", "Trap", KnoopSoort.trap, 6f, 0f, 0),
+                Knoop("T1", "Trap", KnoopSoort.trap, 6f, 0f, 1),
+                Knoop("B", "B", KnoopSoort.lokaal, 12f, 0f, 1),
+            ),
+            listOf(Verbinding("A", "T0"), Verbinding("T0", "T1"), Verbinding("T1", "B")),
+        )
+        val ar = object : be.ehb.binnennav.nav.ArBediening {
+            override fun zetLuisteraar(luisteraar: be.ehb.binnennav.nav.ArLuisteraar?) {}
+            override fun toonRoute(chevrons: List<be.ehb.binnennav.nav.Chevron>, doel: Punt3, doelNaam: String) {}
+            override fun zetZichtbaar(index: Int, zichtbaar: Boolean) {}
+            override fun wis() {}
+        }
+        val m = be.ehb.binnennav.nav.NavModel(g, ar)
+        repeat(4) { m.opQr("A", Punt3(0f, 1.4f, 0f), Punt3(0f, 0f, 1f)) }
+        m.bevestig()
+        m.kiesBestemming(g.knopen.getValue("B"))
+        m.startNavigatie()
+        assertEquals(be.ehb.binnennav.nav.Scherm.Navigeren, m.scherm)
+        // Tot bij de trap wandelen.
+        m.opFrame(Punt3(5.5f, 1.4f, 0f), 1f, 0f, Float.NaN, true)
+        assertTrue(m.scherm is be.ehb.binnennav.nav.Scherm.VerdiepingWissel)
+        // Halverwege de trap: nog niet.
+        m.opFrame(Punt3(6f, 3.0f, 0f), 1f, 0f, Float.NaN, true)
+        assertTrue(m.scherm is be.ehb.binnennav.nav.Scherm.VerdiepingWissel)
+        // Boven (3,6 m hoger): vanzelf verder op de 1ste verdieping.
+        m.opFrame(Punt3(6f, 5.0f, 0f), 1f, 0f, Float.NaN, true)
+        assertEquals(be.ehb.binnennav.nav.Scherm.Navigeren, m.scherm)
+        assertEquals("T1", m.startKnoop?.id)
+        assertTrue(m.herijkAdvies)
+    }
+
+    @Test
+    fun zonderArVerderAlsArCoreWeigert() {
+        // Android: ARCore-installatie of camera geweigerd → app gaat verder zonder camera (handmatige start).
+        val g = Graaf(listOf(Knoop("A", "A", KnoopSoort.lokaal, 0f, 0f, 0, Vec2(0f, 1f))), emptyList())
+        val m = be.ehb.binnennav.nav.NavModel(g, ArKetenTest.NepAr())
+        assertTrue(m.heeftAr)
+        m.opArNietBeschikbaar()
+        assertTrue(!m.heeftAr)
+    }
+
+    @Test
+    fun eersteStartEerstTaalDanProfiel() {
+        // Figma 13 en 14: eerst de taal, dan het profiel; daarna naar het scanscherm en niet opnieuw tonen.
+        val g = Graaf(listOf(Knoop("A", "A", KnoopSoort.lokaal, 0f, 0f, 0, Vec2(0f, 1f))), emptyList())
+        val opslag = mutableMapOf<String, String>()
+        val m = be.ehb.binnennav.nav.NavModel(g, null, { opslag[it] }, { k, v -> opslag[k] = v })
+        assertTrue(m.eersteStart)
+        m.toonTaalKiezen()
+        assertEquals(be.ehb.binnennav.nav.Scherm.TaalKiezen, m.scherm)
+        m.toonProfiel()
+        assertEquals(be.ehb.binnennav.nav.Scherm.Profiel, m.scherm)
+        m.profielGekozen(be.ehb.binnennav.model.Gebruiker(rolstoel = true))
+        assertEquals(be.ehb.binnennav.nav.Scherm.Scannen, m.scherm)
+        assertTrue(m.gebruiker.rolstoel)
+        assertTrue(!m.eersteStart)
+        // Later: NL · FR · EN opent enkel de taalkeuze en keert terug naar waar je was.
+        m.toonTaalKiezen()
+        m.taalGekozen()
+        assertEquals(be.ehb.binnennav.nav.Scherm.Scannen, m.scherm)
     }
 }

@@ -1,0 +1,6 @@
+{
+  "formaat": "binnennav-ankers",
+  "versie": 1,
+  "uitleg": "Foto's van bordjes die de AR herkent (ARReferenceImage op iPhone, Augmented Images op Android). Per bordje: knoop = id van het lokaal waar het bordje hangt (dezelfde muur als de QR-code), bestand = foto in deze map (recht van voren, goed belicht, png of jpg), breedte = echte breedte van het bordje in meter. Enkel bordjes die er duidelijk anders uitzien dan de andere: gewone deurbordjes leest de app met tekstherkenning.",
+  "ankers": []
+}

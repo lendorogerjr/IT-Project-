@@ -24,6 +24,14 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -42,6 +50,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +70,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import be.ehb.binnennav.nav.Draai
+import be.ehb.binnennav.nav.Betrouwbaarheid
+import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
@@ -77,6 +88,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import be.ehb.binnennav.model.RouteOverzicht
+import be.ehb.binnennav.model.Gebruiker
 import be.ehb.binnennav.model.Graaf
 import be.ehb.binnennav.model.Knoop
 import be.ehb.binnennav.model.KnoopSoort
@@ -109,7 +122,7 @@ fun Hoofdscherm(
     val t = taal.teksten()
     val o = taal.ontwerp()
     var locatieKeuze by remember { mutableStateOf(false) }
-    val kop = Kop(o, t.voorkeurenTitel, onTaal = { model.toonTaalKeuze() })
+    val kop = Kop(o, t.voorkeurenTitel, onTaal = { model.toonTaalKiezen() }, onInstellingen = { model.toonTaalKeuze() })
 
     MaterialTheme(colorScheme = kleurenSchema(LocalPalet.current)) {
         Box(Modifier.fillMaxSize().background(if (model.heeftAr) Color.Black else Papier)) {
@@ -118,6 +131,8 @@ fun Hoofdscherm(
             when (val s = model.scherm) {
                 // Scherm.Taal = welkom-/voorkeurenscherm (taal, docent/student, rolstoel, weergave).
                 Scherm.Taal -> VoorkeurenScherm(model, taal, weergave, o, kop, kiesTaal, kiesWeergave)
+                Scherm.TaalKiezen -> TaalScherm(model, taal, o, kop, kiesTaal)
+                Scherm.Profiel -> ProfielScherm(model, t, o, kop)
                 Scherm.Scannen ->
                     if (model.heeftAr) ScanScherm(model, t, o, taal, onHandmatig = { locatieKeuze = true })
                     else StartlocatieScherm(model, t, o, kop, onAnnuleer = null)
@@ -135,11 +150,13 @@ fun Hoofdscherm(
             if (locatieKeuze) StartlocatieScherm(model, t, o, kop, onAnnuleer = { locatieKeuze = false })
 
             // Terugknop: eerst wat erbovenop ligt sluiten, dan één scherm terug; op het startscherm sluit de app.
-            val kanTerug = locatieKeuze || model.hulpOpen || model.scherm != Scherm.Scannen
+            val eersteTaal = model.scherm == Scherm.TaalKiezen && model.eersteStart
+            val kanTerug = locatieKeuze || model.hulpOpen || (model.scherm != Scherm.Scannen && !eersteTaal)
             BackHandler(enabled = kanTerug) {
                 when {
                     locatieKeuze -> locatieKeuze = false
-                    model.scherm == Scherm.Taal -> model.taalGekozen()
+                    model.scherm == Scherm.Taal || model.scherm == Scherm.TaalKiezen -> model.taalGekozen()
+                    model.scherm == Scherm.Profiel -> model.toonTaalKiezen()
                     else -> model.terug()
                 }
             }
@@ -150,7 +167,7 @@ fun Hoofdscherm(
 // MARK: - Gedeelde opbouw
 
 /** Wat elk scherm bovenaan toont: logo, talen en kruimelpad. */
-private class Kop(val o: Ontwerp, val instellingen: String, val onTaal: () -> Unit)
+private class Kop(val o: Ontwerp, val instellingen: String, val onTaal: () -> Unit, val onInstellingen: () -> Unit)
 
 private fun Graaf.plek(k: Knoop, o: Ontwerp): String {
     val blok = k.naam.firstOrNull()?.takeIf { it.isLetter() }?.uppercaseChar()
@@ -170,10 +187,12 @@ private fun Pagina(
     knopActief: Boolean = true,
     link: Pair<String, () -> Unit>? = null,
     scroll: Boolean = true,
+    /** Logo-rij weglaten (bv. als het toetsenbord open is en elke centimeter telt). */
+    compact: Boolean = false,
     inhoud: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize().background(Papier).safeDrawingPadding().padding(horizontal = 24.dp, vertical = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!compact) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("↗", color = Donker, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(6.dp))
             Text("BinnenNav", color = Donker, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -184,9 +203,9 @@ private fun Pagina(
             )
             Spacer(Modifier.width(8.dp))
             // Instellingen: taal, student/docent, rolstoel, licht/donker, recente bestemmingen.
-            RondeKnop(Icons.Default.Settings, kop.instellingen) { kop.onTaal() }
+            RondeKnop(Icons.Default.Settings, kop.instellingen) { kop.onInstellingen() }
         }
-        Spacer(Modifier.height(16.dp))
+        if (!compact) Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(48.dp)) {
             if (onTerug != null) {
                 // 48 dp aanraakvlak, het pijltje zelf blijft 28 dp.
@@ -246,9 +265,12 @@ private fun GroteKnop(tekst: String, actief: Boolean = true, actie: () -> Unit) 
 
 /** Kaartje van de plattegrond in een zachtgroen kader, zoals in het ontwerp. */
 @Composable
-private fun KaartVak(model: NavModel, verdieping: Int, route: List<Knoop>, hoogte: Dp, positie: be.ehb.binnennav.model.Vec2? = null) {
+private fun KaartVak(
+    model: NavModel, verdieping: Int, route: List<Knoop>, hoogte: Dp,
+    positie: be.ehb.binnennav.model.Vec2? = null, richting: be.ehb.binnennav.model.Vec2? = null,
+) {
     Box(Modifier.fillMaxWidth().height(hoogte).clip(Rond).background(Zacht).padding(8.dp)) {
-        PlanKaart(model.graaf, verdieping, route, Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)), positie = positie)
+        PlanKaart(model.graaf, verdieping, route, Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)), positie = positie, richting = richting)
         Text(
             model.graaf.naam(verdieping), color = Grijs, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
@@ -299,7 +321,12 @@ private fun InstructieVak(i: Instructie?, doelTekst: String, t: Teksten, etiket:
 /** Resterende afstand + tijd en een voortgangsbalk (1,3 m/s, zoals het overzicht). */
 @Composable
 private fun Voortgang(model: NavModel, t: Teksten, kleur: Color = Inkt) {
-    val min = (model.resterend / 1.3f / 60f).toInt()
+    // Zelfde rekenwijze als het route-overzicht: 1,3 m/s + 30 s per verdieping, naar boven afgerond.
+    val verdiepingen = model.doel?.let { d -> model.startKnoop?.let { kotlin.math.abs(d.verdieping - it.verdieping) } } ?: 0
+    val seconden = kotlin.math.round(
+        model.resterend / RouteOverzicht.LOOPSNELHEID + verdiepingen * RouteOverzicht.SECONDEN_PER_VERDIEPING,
+    ).toInt()
+    val min = if (seconden < 60) 0 else (seconden + 59) / 60
     Text(t.nogMeter(afgerond(model.resterend)) + "  ·  " + (if (min == 0) t.minderDanMinuut else t.minuten(min)), color = kleur, fontSize = 16.sp)
     Tussen(10.dp)
     LinearProgressIndicator(
@@ -433,6 +460,82 @@ private fun VoorkeurenScherm(
     }
 }
 
+// MARK: - 13 · Taal kiezen
+
+@Composable
+private fun TaalScherm(model: NavModel, taal: Taal, o: Ontwerp, kop: Kop, kiesTaal: (Taal) -> Unit) {
+    val eerste = model.eersteStart
+    val terug: (() -> Unit)? = if (eerste) null else ({ model.taalGekozen() })
+    Pagina(kop, o.kTaal, onTerug = terug, link = terug?.let { o.terug to it }) {
+        Titel(o.kiesTaal)
+        Tussen(12.dp)
+        Uitleg(o.andereTalen)
+        Tussen(20.dp)
+        for (tl in Taal.entries) {
+            PijlKeuze("${tl.vlag}  ${tl.naam}", null, tl == taal) {
+                kiesTaal(tl)
+                if (eerste) model.toonProfiel() else model.taalGekozen()
+            }
+            Tussen(12.dp)
+        }
+        if (!eerste) {
+            Tussen(8.dp)
+            Vak(Vlak) {
+                Text(o.routeBewaard, color = Inkt, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Tussen(4.dp)
+                Uitleg(o.routeBewaardUitleg)
+            }
+        }
+    }
+}
+
+// MARK: - 14 · Profiel kiezen
+
+@Composable
+private fun ProfielScherm(model: NavModel, t: Teksten, o: Ontwerp, kop: Kop) {
+    val g = model.gebruiker
+    Pagina(kop, o.kProfiel, onTerug = { model.toonTaalKiezen() }, link = o.terug to { model.toonTaalKiezen() }) {
+        Titel(t.wieBenJe)
+        Tussen(12.dp)
+        Uitleg(o.profielUitleg)
+        Tussen(20.dp)
+        PijlKeuze(t.student, t.studentUitleg, !g.docent && !g.rolstoel) { model.profielGekozen(Gebruiker(docent = false, rolstoel = false)) }
+        Tussen(12.dp)
+        PijlKeuze(t.docent, t.docentUitleg, g.docent && !g.rolstoel) { model.profielGekozen(Gebruiker(docent = true, rolstoel = false)) }
+        Tussen(12.dp)
+        PijlKeuze(o.rolstoelgebruiker, t.rolstoelUitleg, g.rolstoel, Iconen.Rolstoel) {
+            model.profielGekozen(Gebruiker(docent = false, rolstoel = true))
+        }
+        Tussen(20.dp)
+        Vak(Vlak) {
+            Text(o.laterWijzigen, color = Inkt, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Tussen(4.dp)
+            Uitleg(o.laterWijzigenUitleg)
+        }
+    }
+}
+
+/** Grote rij met pijl: één tik kiest en gaat meteen verder (schermen 13 en 14). */
+@Composable
+private fun PijlKeuze(titel: String, uitleg: String?, actief: Boolean, icoon: ImageVector? = null, kies: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(Rond).background(if (actief) Limoen else Vlak)
+            .border(2.dp, if (actief) Donker else Rand, Rond)
+            .clickable(role = Role.Button, onClick = kies).heightIn(min = 64.dp).padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icoon != null) {
+            Icon(icoon, null, tint = Donker, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.width(14.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(titel, color = Donker, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            if (uitleg != null) Text(uitleg, color = Grijs, fontSize = 14.sp)
+        }
+        Text("→", color = Donker, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
 /** Grote keuzerij (één van meerdere), zoals de lokaalrijen. */
 @Composable
 private fun Keuze(titel: String, uitleg: String, actief: Boolean, kies: () -> Unit) {
@@ -458,6 +561,7 @@ private fun ScanScherm(model: NavModel, t: Teksten, o: Ontwerp, taal: Taal, onHa
         ScanStatus.Zoeken -> if (!model.trackingGoed) t.bewegen else t.zoekQr
         is ScanStatus.Gevonden -> t.qrGevonden(s.naam)
         is ScanStatus.TeVer -> t.qrTeVer(s.naam)
+        is ScanStatus.Plat -> t.qrPlat(s.naam)
         is ScanStatus.Onbekend -> t.qrOnbekend(s.code)
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
@@ -466,7 +570,7 @@ private fun ScanScherm(model: NavModel, t: Teksten, o: Ontwerp, taal: Taal, onHa
                 Text("↗ BinnenNav", color = Donker, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text(
                     taal.vlag, fontSize = 22.sp,
-                    modifier = Modifier.clip(CircleShape).background(Zacht).clickable { model.toonTaalKeuze() }.padding(8.dp),
+                    modifier = Modifier.clip(CircleShape).background(Zacht).clickable { model.toonTaalKiezen() }.padding(8.dp),
                 )
                 Spacer(Modifier.width(8.dp))
                 RondeKnop(Icons.Default.Settings, t.voorkeurenTitel) { model.toonTaalKeuze() }
@@ -482,7 +586,7 @@ private fun ScanScherm(model: NavModel, t: Teksten, o: Ontwerp, taal: Taal, onHa
             val kaderKleur by animateColorAsState(
                 when (scan) {
                     is ScanStatus.Gevonden -> Donker
-                    is ScanStatus.TeVer, is ScanStatus.Onbekend -> Oranje
+                    is ScanStatus.TeVer, is ScanStatus.Onbekend, is ScanStatus.Plat -> Oranje
                     ScanStatus.Zoeken -> LimoenFel
                 }
             )
@@ -562,9 +666,13 @@ private fun StartlocatieScherm(model: NavModel, t: Teksten, o: Ontwerp, kop: Kop
 
 @Composable
 private fun ZoekVeld(waarde: String, hint: String, wijzig: (String) -> Unit) {
+    val focus = LocalFocusManager.current
     OutlinedTextField(
         value = waarde, onValueChange = wijzig, modifier = Modifier.fillMaxWidth(),
         placeholder = { Text(hint, fontSize = 18.sp) }, singleLine = true, shape = KnopVorm,
+        // "Zoek" op het toetsenbord sluit het toetsenbord: dan zie je de resultaten en de knop.
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
         textStyle = MaterialTheme.typography.titleLarge.copy(color = Inkt),
         leadingIcon = { Icon(Icons.Default.Search, null, tint = Inkt) },
         trailingIcon = { if (waarde.isNotEmpty()) IconButton(onClick = { wijzig("") }) { Icon(Icons.Default.Close, "Wissen") } },
@@ -599,7 +707,22 @@ private fun BevestigScherm(model: NavModel, knoop: Knoop, t: Teksten, o: Ontwerp
         Tussen(12.dp)
         Uitleg(o.startUitleg)
         Tussen(20.dp)
-        KaartVak(model, knoop.verdieping, listOf(knoop), 170.dp, positie = knoop.positie)
+        // Met AR: je echte positie en kijkrichting volgens de QR-code. Klopt de kegel niet, dan is de muurrichting
+        // van deze code verkeerd: een kwartslag draaien (per code onthouden) lost dat op.
+        val metAr = model.heeftAr && model.kaartRichting != null
+        KaartVak(
+            model, knoop.verdieping, listOf(knoop), if (metAr) 220.dp else 170.dp,
+            positie = model.kaartPositie ?: knoop.positie, richting = model.kaartRichting,
+        )
+        if (metAr) {
+            Tussen(10.dp)
+            Uitleg(t.richtingCheck)
+            Tussen(8.dp)
+            OutlinedButton(onClick = { model.draaiStart() }, shape = KnopVorm, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text("↻  " + t.draaiKaart, color = Donker, fontWeight = FontWeight.SemiBold)
+            }
+            if (model.startCorrectie != 0) Text(t.gedraaid(model.startCorrectie), color = Grijs, fontSize = 13.sp)
+        }
         Tussen()
         Vak(Limoen) {
             Etiket(o.jeStartBij, Inkt)
@@ -627,38 +750,49 @@ private fun BestemmingScherm(model: NavModel, t: Teksten, o: Ontwerp, kop: Kop) 
     // Recente bestemmingen enkel als je (nog) niet zoekt of filtert.
     val recent = if (zoek.isEmpty() && verdieping == null) model.recent.filter { it.id != start?.id } else emptyList()
     val doel = gekozen?.takeIf { it in lijst || it in recent } ?: lijst.singleOrNull()
+    // Met het toetsenbord open is er weinig plaats: dan enkel zoekveld, resultaten en de knop.
+    val toetsenbord = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val focus = LocalFocusManager.current
+    val lijstStand = rememberLazyListState()
+    LaunchedEffect(lijstStand.isScrollInProgress) { if (lijstStand.isScrollInProgress) focus.clearFocus() }
     Pagina(
         kop, if (zoek.isEmpty()) o.kBestemming else o.kZoeken, onTerug = { model.opnieuwScannen() },
         knop = (doel?.let { o.routeNaar(it.naam) } ?: o.routeNaar("…")) + "  →" to { doel?.let { model.kiesBestemming(it) } },
         knopActief = doel != null,
-        link = o.hulpNodig to { model.hulpOpen = true },
+        link = if (toetsenbord) null else o.hulpNodig to { model.hulpOpen = true },
         scroll = false,
+        compact = toetsenbord,
     ) {
-        Titel(if (zoek.isEmpty()) t.waarNaartoe else o.kiesLokaal)
-        Tussen(8.dp)
-        start?.let { Uitleg(o.jeVertrektBij(it.naam, model.graaf.plek(it, o))) }
-        Tussen(16.dp)
+        if (!toetsenbord) {
+            Titel(if (zoek.isEmpty()) t.waarNaartoe else o.kiesLokaal)
+            Tussen(8.dp)
+            start?.let { Uitleg(o.jeVertrektBij(it.naam, model.graaf.plek(it, o))) }
+            Tussen(16.dp)
+        }
         ZoekVeld(zoek, t.zoekLokaal.substringBefore(" (")) { zoek = it; gekozen = null }
-        Tussen(10.dp)
-        Uitleg(if (zoek.isEmpty()) o.zoekVoorbeeld else o.spatiesUitleg)
+        if (!toetsenbord) {
+            Tussen(10.dp)
+            Uitleg(if (zoek.isEmpty()) o.zoekVoorbeeld else o.spatiesUitleg)
+        }
         Tussen(12.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
             Chip(t.alle, verdieping == null) { verdieping = null; gekozen = null }
             for (v in verdiepingen) Chip(model.graaf.naam(v), verdieping == v) { verdieping = if (verdieping == v) null else v; gekozen = null }
         }
         Tussen(16.dp)
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Scrollen of een lokaal kiezen sluit het toetsenbord, zodat de knop "Route naar …" zichtbaar wordt.
+        LazyColumn(Modifier.weight(1f), state = lijstStand, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (recent.isNotEmpty()) {
                 item(key = "kop-recent") { Etiket(t.recent.uppercase(), Grijs) }
                 items(recent, key = { "recent-" + it.id }) { k ->
-                    LokaalRij(k.naam, model.graaf.plek(k, o), actief = k == doel) { gekozen = k }
+                    LokaalRij(k.naam, model.graaf.plek(k, o), actief = k == doel) { gekozen = k; focus.clearFocus() }
                 }
                 item(key = "tussen-recent") { Tussen(6.dp) }
             }
             item(key = "kop-lijst") { Etiket(if (zoek.isEmpty() && verdieping == null) o.suggesties else o.gevonden(lijst.size), Grijs) }
             if (lijst.isEmpty()) item { Uitleg(t.geenResultaten) }
             items(lijst.take(80), key = { it.id }) { k ->
-                LokaalRij(k.naam, model.graaf.plek(k, o), actief = k == doel) { gekozen = k }
+                LokaalRij(k.naam, model.graaf.plek(k, o), actief = k == doel) { gekozen = k; focus.clearFocus() }
             }
             item {
                 Vak(Zacht) {
@@ -773,11 +907,12 @@ private fun NavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp, kop: Kop) {
         Tussen(12.dp)
         Voortgang(model, t)
         Tussen()
-        KaartVak(model, model.startKnoop?.verdieping ?: doel.verdieping, model.route, 220.dp)
-        Tussen()
+        // Uitleg vóór de kaart: op kleinere schermen viel hij anders net onder de rand (en de kaart vangt het vegen op).
         Text(if (tussen != null) o.kijkVoorJe else o.controleerDeur, color = Inkt, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         Tussen(4.dp)
         Uitleg(o.nietLive)
+        Tussen()
+        KaartVak(model, model.startKnoop?.verdieping ?: doel.verdieping, model.route, 220.dp)
     }
 }
 
@@ -795,14 +930,52 @@ private fun ArNavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp) {
             Tussen(8.dp)
             Surface(shape = Rond, color = Color.Black.copy(alpha = 0.6f)) { Text(t.bewegen, color = Color.White, modifier = Modifier.padding(14.dp)) }
         }
-        // Na een tijd zonder QR-code verschuiven de pijlen: voorstellen om bij een deur te scannen.
-        if (model.herijkAdvies && model.trackingGoed && !model.vanRoute) {
+        Tussen(8.dp)
+        BetrouwbaarheidRij(model, t)
+        if (model.herkalibreren) {
+            // Wachten op een QR-code of deurbordje; die telt dan volledig, ook ver van de schatting.
+            Tussen(8.dp)
+            Surface(shape = Rond, color = Vlak.copy(alpha = 0.95f), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(color = Donker, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(t.herkalibrerenUitleg, color = Inkt, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { model.hulpOpen = true }) { Text(t.geenCodeInZicht, color = Donker) }
+                        TextButton(onClick = { model.stopHerkalibreren() }) { Text(t.annuleren, color = Donker, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+            }
+        } else if (model.herijkAdvies && model.trackingGoed && !model.vanRoute) {
+            // Plaats onzeker (lang geen code, of net na een trap): vragen om bij een deur te scannen.
             Tussen(8.dp)
             Surface(shape = Rond, color = Vlak.copy(alpha = 0.92f), modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Iconen.Deur, null, tint = Donker, modifier = Modifier.size(22.dp))
+                    Icon(if (model.naTrap) Iconen.Trap else Iconen.Deur, null, tint = Donker, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(10.dp))
-                    Text(t.herijkAdvies, color = Inkt, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (model.naTrap) t.naTrapScan else t.herijkAdvies, color = Inkt, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        // Korte bevestiging na elke herijking onderweg (QR-code, deurbordje).
+        var toonBijgesteld by remember { mutableStateOf(false) }
+        LaunchedEffect(model.bijgesteld) {
+            if (model.bijgesteld == 0) return@LaunchedEffect
+            toonBijgesteld = true
+            delay(2500)
+            toonBijgesteld = false
+        }
+        val soort = model.laatsteAnker
+        if (toonBijgesteld && soort != null) {
+            Tril(model.bijgesteld, HapticFeedbackType.Confirm)
+            Tussen(8.dp)
+            Surface(shape = Rond, color = Donker.copy(alpha = 0.92f), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(12.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Check, null, tint = LimoenFel, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(t.bijgesteld(soort), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -844,7 +1017,11 @@ private fun ArNavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp) {
         }
         PlanKaart(
             model.graaf, model.startKnoop?.verdieping ?: doel.verdieping, model.route,
-            Modifier.fillMaxWidth().then(if (groteKaart) Modifier.weight(1f) else Modifier.height(170.dp)).clip(Rond).border(1.dp, Rand, Rond),
+            // Plaats onzeker: het kaartje wordt groter, als terugval voor de pijlen (die dan minder ver reiken).
+            Modifier.fillMaxWidth().then(
+                if (groteKaart) Modifier.weight(1f)
+                else Modifier.height(if (model.betrouwbaarheid == Betrouwbaarheid.laag) 250.dp else 170.dp)
+            ).clip(Rond).border(1.dp, Rand, Rond),
             positie = model.kaartPositie, richting = model.kaartRichting, volg = !groteKaart,
             afgelegd = model.afgelegd, knoppen = t.kaartKnoppen,
         )
@@ -863,6 +1040,40 @@ private fun ArNavigatieScherm(model: NavModel, t: Teksten, o: Ontwerp) {
             }
             Tussen(8.dp)
             Voortgang(model, t, Grijs)
+        }
+    }
+}
+
+/**
+ * Hoe zeker is je plaats? Gekleurd bolletje + tekst, en de knop "Herkalibreren" (wacht op de volgende
+ * QR-code of het volgende deurbordje en vertrouwt die dan volledig).
+ */
+@Composable
+private fun BetrouwbaarheidRij(model: NavModel, t: Teksten) {
+    val b = model.betrouwbaarheid
+    val kleur by animateColorAsState(
+        when (b) {
+            Betrouwbaarheid.goed -> Color(0xFF2E9E5B)
+            Betrouwbaarheid.matig -> Oranje
+            Betrouwbaarheid.laag -> Color(0xFFD64545)
+        }
+    )
+    Surface(shape = Rond, color = Color.Black.copy(alpha = 0.55f)) {
+        Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(12.dp).clip(CircleShape).background(kleur))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                t.betrouwbaarheid(b), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            Spacer(Modifier.width(4.dp))
+            if (!model.herkalibreren) {
+                TextButton(onClick = { model.herkalibreer() }) {
+                    Text(t.herkalibreren, color = LimoenFel, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                Spacer(Modifier.height(48.dp))
+            }
         }
     }
 }
